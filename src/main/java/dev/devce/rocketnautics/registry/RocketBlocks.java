@@ -27,6 +27,7 @@ import com.tterrag.registrate.util.nullness.NonNullFunction;
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.RocketSpriteShifts;
 import dev.devce.rocketnautics.content.RocketBlockItem;
+import dev.devce.rocketnautics.content.blocks.AirplaneSeatBlock;
 import dev.devce.rocketnautics.content.blocks.BoosterThrusterBlock;
 import dev.devce.rocketnautics.content.blocks.CreativeThrusterBlock;
 import dev.devce.rocketnautics.content.blocks.EncasedRCSThrusterBlock;
@@ -49,7 +50,9 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.recipes.RecipeCategory;
 import net.minecraft.data.recipes.ShapedRecipeBuilder;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -473,6 +476,34 @@ public class RocketBlocks {
                         .tag(BlockTags.NEEDS_IRON_TOOL).tag(Tags.Blocks.STORAGE_BLOCKS).tag(BlockTags.BEACON_BASE_BLOCKS)
                         .transform(RocketTags.tagBlockAndItem(RocketTags.MetalTags.TITANIUM_ALLOY.storageBlocks))
                         .tag(Tags.Items.STORAGE_BLOCKS).build().register();
+
+        public static final BlockEntry<AirplaneSeatBlock> AIRPLANE_SEAT = REGISTRATE
+                        .block("airplane_seat", AirplaneSeatBlock::new)
+                        .initialProperties(() -> Blocks.GRAY_WOOL)
+                        .properties(p -> p.mapColor(MapColor.COLOR_GRAY).strength(0.8F).sound(SoundType.WOOL).noOcclusion())
+                        .tag(BlockTags.create(ResourceLocation.fromNamespaceAndPath("create", "seats")),
+                                        BlockTags.create(ResourceLocation.fromNamespaceAndPath("create", "wrench_pickup")),
+                                        RocketTags.BlockTags.LIGHT.tag)
+                        .blockstate((ctx, prov) -> prov.horizontalBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/airplane_seat"))))
+                        .item(RocketBlockItem::new)
+                        .tag(ItemTags.create(ResourceLocation.fromNamespaceAndPath("create", "seats")))
+                        .transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<AirplaneSeatBlock> PILOT_SEAT = REGISTRATE
+                        .block("pilot_seat", p -> new AirplaneSeatBlock(p, 0.0))
+                        .initialProperties(() -> Blocks.GRAY_WOOL)
+                        .properties(p -> p.mapColor(MapColor.COLOR_GRAY).strength(0.8F).sound(SoundType.WOOL).noOcclusion())
+                        .tag(BlockTags.create(ResourceLocation.fromNamespaceAndPath("create", "seats")),
+                                        BlockTags.create(ResourceLocation.fromNamespaceAndPath("create", "wrench_pickup")),
+                                        RocketTags.BlockTags.LIGHT.tag)
+                        .blockstate((ctx, prov) -> prov.horizontalBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/pilot_seat"))))
+                        .item(RocketBlockItem::new)
+                        .tag(ItemTags.create(ResourceLocation.fromNamespaceAndPath("create", "seats")))
+                        .transform(RocketItems.noGeneratedModel())
+                        .build().register();
 
         static {
                 REGISTRATE.setCreativeTab(null);

@@ -119,6 +119,8 @@ public class RocketTabs {
             "gyrodyne",
             "mfd",
             "mfd_cartridge",
+            "airplane_seat",
+            "pilot_seat",
             "copper_wire",
             "energy_tank",
             "combustion_engine_controller",

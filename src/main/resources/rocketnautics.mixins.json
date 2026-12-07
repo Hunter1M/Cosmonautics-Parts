@@ -9,13 +9,13 @@
     "DivingHelmetItemMixin",
     "FluidTankBlockEntityMixin",
     "LivingEntityMixin",
-    "MergedMassTrackerMixin",
-    "RemainingAirOverlayMixin"
+    "MergedMassTrackerMixin"
   ],
   "client": [
     "PlayerRendererMixin",
     "MouseHandlerMixin",
-    "PlayerModelMixin"
+    "PlayerModelMixin",
+    "RemainingAirOverlayMixin"
   ],
   "injectors": {
     "defaultRequire": 1

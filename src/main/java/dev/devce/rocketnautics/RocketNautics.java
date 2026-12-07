@@ -3,6 +3,10 @@ package dev.devce.rocketnautics;
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
+import com.simibubi.create.api.behaviour.interaction.MovingInteractionBehaviour;
+import com.simibubi.create.api.behaviour.movement.MovementBehaviour;
+import com.simibubi.create.content.contraptions.actors.seat.SeatInteractionBehaviour;
+import com.simibubi.create.content.contraptions.actors.seat.SeatMovementBehaviour;
 import com.simibubi.create.foundation.item.ItemDescription;
 import com.simibubi.create.foundation.item.KineticStats;
 import com.simibubi.create.foundation.item.TooltipHelper;
@@ -125,6 +129,12 @@ public class RocketNautics {
      */
     private void setup(final FMLCommonSetupEvent event) {
         LOGGER.info("Cosmonautics Setup");
+        event.enqueueWork(() -> {
+            MovementBehaviour.REGISTRY.register(RocketBlocks.AIRPLANE_SEAT.get(), new SeatMovementBehaviour());
+            MovingInteractionBehaviour.REGISTRY.register(RocketBlocks.AIRPLANE_SEAT.get(), new SeatInteractionBehaviour());
+            MovementBehaviour.REGISTRY.register(RocketBlocks.PILOT_SEAT.get(), new SeatMovementBehaviour());
+            MovingInteractionBehaviour.REGISTRY.register(RocketBlocks.PILOT_SEAT.get(), new SeatInteractionBehaviour());
+        });
     }
 
     /**

@@ -218,6 +218,24 @@ public final class RocketStandardRecipeGen extends BaseRecipeProvider {
             .requires(ROCKET_THRUSTER)
             .requires(Tags.Items.DUSTS_REDSTONE));
 
+    GeneratedRecipe AIRPLANE_SEAT = create(RocketBlocks.AIRPLANE_SEAT).unlockedBy(AllItems.ANDESITE_ALLOY).viaShaped(b -> b
+            .pattern(" L ")
+            .pattern("PWP")
+            .pattern("A A")
+            .define('L', Tags.Items.LEATHERS)
+            .define('P', CommonMetal.IRON.plates)
+            .define('W', net.minecraft.tags.ItemTags.WOOL)
+            .define('A', AllItems.ANDESITE_ALLOY));
+
+    GeneratedRecipe PILOT_SEAT = create(RocketBlocks.PILOT_SEAT).unlockedBy(AllItems.ANDESITE_ALLOY).viaShaped(b -> b
+            .pattern(" L ")
+            .pattern("TWT")
+            .pattern("A A")
+            .define('L', Tags.Items.LEATHERS)
+            .define('T', MetalTags.TITANIUM.plates)
+            .define('W', net.minecraft.tags.ItemTags.WOOL)
+            .define('A', AllItems.ANDESITE_ALLOY));
+
     /*
      * End of recipe list
      */

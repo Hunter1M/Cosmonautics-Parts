@@ -6,6 +6,8 @@
     "rocketnautics:copper_encased_rcs_thruster",
     "rocketnautics:railway_encased_rcs_thruster",
     "rocketnautics:ion_engine",
-    "rocketnautics:separator_shaft"
+    "rocketnautics:separator_shaft",
+    "rocketnautics:airplane_seat",
+    "rocketnautics:pilot_seat"
   ]
 }

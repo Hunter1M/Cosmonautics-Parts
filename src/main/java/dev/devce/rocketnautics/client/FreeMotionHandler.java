@@ -3,14 +3,13 @@ package dev.devce.rocketnautics.client;
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.RocketNauticsClient;
 import dev.devce.rocketnautics.api.FreeMotionEntity;
+import dev.devce.rocketnautics.content.physics.FreeMotionPhysics;
 import dev.devce.rocketnautics.network.FreeMotionPayload;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -20,9 +19,6 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-
-import java.util.HashMap;
-import java.util.Map;
 
 import static net.minecraft.util.Mth.approach;
 
@@ -35,14 +31,12 @@ public class FreeMotionHandler {
     private static final float MAX_ROLL_SPEED = 180.0f; // deg/sec
     private static final float ROLL_DAMPING = 4.0f;
 
-    private static final Map<Integer, Vector3f> thrustStrength = new HashMap<>();
-
     public static Vector3f getThrustStrength(int id) {
-        return thrustStrength.getOrDefault(id, new Vector3f(0));
+        return FreeMotionPhysics.getThrustStrength(id);
     }
 
     public static void putThrustStrength(int id, Vector3f thrustStrength) {
-        FreeMotionHandler.thrustStrength.put(id, thrustStrength);
+        FreeMotionPhysics.putThrustStrength(id, thrustStrength);
     }
 
     @SubscribeEvent
@@ -206,121 +200,6 @@ public class FreeMotionHandler {
         }
     }
     public static boolean apply6DOFPhysics(Vector3f motion, LivingEntity e) {
-        //
-        // fallbacks
-        //
-
-        if (!(e instanceof Player p)) return false;
-
-        if (p.onClimbable()) return false;
-
-        if (!(e instanceof FreeMotionEntity fme)) return false;
-        if (!fme.is6DOFEnabled()) return false;
-
-        Level l = p.level();
-        if (!l.getFluidState(p.blockPosition()).isEmpty()) {
-            fme.setAmbulant(false);
-            return false;
-        }
-
-        float maxDampenerAcceleration = fme.isAmbulant() ? fme.getDampenerForce() * fme.getMovementAcceleration() : 0.0f;
-        Vector3f velocity = e.getDeltaMovement().toVector3f();
-
-        //
-        // natural forces
-        //
-
-        Vector3f environmentalForceMultiplier;
-
-        // drag
-
-        float dragXZ = 0.91f;
-        float dragY = 0.98f;
-
-        environmentalForceMultiplier = new Vector3f(dragXZ, dragY, dragXZ);
-
-
-        // friction
-
-        if (!p.shouldDiscardFriction() && e.onGround()) {
-            float friction = l.getBlockState(e.getBlockPosBelowThatAffectsMyMovement()).getFriction(l, e.getBlockPosBelowThatAffectsMyMovement(), e);
-            environmentalForceMultiplier.sub(new Vector3f(friction));
-        }
-
-
-
-        // gravity
-
-        //kinda cheated gravity dampener
-        Vector3f gravity = new Vector3f(0, -(float)p.getGravity(), 0);
-
-
-
-        // apply
-
-        velocity.mul(environmentalForceMultiplier);
-        if (!p.getAbilities().flying) {
-            velocity.add(gravity);
-            velocity.y += Math.clamp(maxDampenerAcceleration, 0, (float)p.getGravity());
-        }
-
-        //
-        // propulsion
-        //
-
-        Quaternionf orientation = new Quaternionf(fme.getOrientation());
-
-        Vector3f acceleration = orientation.transform(motion.mul(-1));
-        acceleration.mul(fme.isAmbulant() ? fme.getMovementAcceleration() : 0.0f);
-
-        //
-        // dampeners
-        //
-
-        // only dampen existing velocity
-        Vector3f movementDampenerAcceleration = new Vector3f(
-                -Math.clamp(Math.abs(velocity.x), 0, maxDampenerAcceleration) * Math.signum(velocity.x),
-                -Math.clamp(Math.abs(velocity.y), 0, maxDampenerAcceleration) * Math.signum(velocity.y),
-                -Math.clamp(Math.abs(velocity.z), 0, maxDampenerAcceleration) * Math.signum(velocity.z)
-        ).mul(0.05f);
-
-        velocity.add(movementDampenerAcceleration);
-
-        //
-        // apply
-        //
-
-        velocity.add(acceleration);
-
-        e.setDeltaMovement(new Vec3(velocity));
-        e.move(MoverType.SELF, new Vec3(velocity));
-
-        // remove default fall damage
-        e.fallDistance = 0;
-
-        // calculate impact damage
-        if (!l.isClientSide && (e.horizontalCollision || e.verticalCollision)) {
-            float speed = velocity.length();
-
-            if (speed > 0.3f) {
-                e.playSound((speed * 10) > 4 ? e.getFallSounds().big() : e.getFallSounds().small(), 1.0f, 1.0f);
-                e.hurt(
-                    e.damageSources().flyIntoWall(),
-                    speed * 10.0f
-                );
-            }
-        }
-
-        // effects
-        e.setSwimming(true);
-        e.calculateEntityAnimation(false);
-
-        float maxThrust = maxDampenerAcceleration + fme.getMovementAcceleration();
-        Vector3f thrust = new Vector3f(acceleration).add(movementDampenerAcceleration).sub(gravity);
-        Vector3f thrustStrength = maxThrust > 0 ? new Vector3f(thrust).div(maxThrust) : new Vector3f(0);
-
-        FreeMotionHandler.thrustStrength.put(e.getId(), thrustStrength);
-
-        return true;
+        return FreeMotionPhysics.apply6DOFPhysics(motion, e);
     }
 }

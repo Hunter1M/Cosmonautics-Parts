@@ -2,7 +2,7 @@ package dev.devce.rocketnautics.mixin;
 
 import dev.devce.rocketnautics.RocketConfig;
 import dev.devce.rocketnautics.api.FreeMotionEntity;
-import dev.devce.rocketnautics.client.FreeMotionHandler;
+import dev.devce.rocketnautics.content.physics.FreeMotionPhysics;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -91,6 +91,6 @@ public abstract class LivingEntityMixin extends Entity implements FreeMotionEnti
 
     @Inject(method = "travel", at = @At("HEAD"), cancellable = true)
     private void rocketnautics$6DOFMovement(Vec3 motionIn, CallbackInfo ci) {
-        if (FreeMotionHandler.apply6DOFPhysics(motionIn.toVector3f(), (LivingEntity)(Object)this)) ci.cancel();
+        if (FreeMotionPhysics.apply6DOFPhysics(motionIn.toVector3f(), (LivingEntity)(Object)this)) ci.cancel();
     }
 }

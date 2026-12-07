@@ -1,5 +1,6 @@
 package dev.devce.rocketnautics.content.blocks.mfd;
 
+import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDFocusScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -14,7 +15,7 @@ import org.lwjgl.glfw.GLFW;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-@EventBusSubscriber
+@EventBusSubscriber(modid = RocketNautics.MODID, value = Dist.CLIENT)
 public class MFDInputManager {
 
     private static final Set<String> ACTIVE_KEYS = ConcurrentHashMap.newKeySet();

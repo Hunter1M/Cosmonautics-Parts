@@ -2,9 +2,9 @@ package dev.devce.rocketnautics.content.blocks.mfd.cartridge;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -79,7 +79,7 @@ public class CartridgeManager {
         }
 
         try {
-            var server = Minecraft.getInstance().getSingleplayerServer();
+            var server = ServerLifecycleHooks.getCurrentServer();
             if (server != null) {
                 Path worldCartridge = server.getWorldPath(LevelResource.ROOT).resolve("cartridges").resolve(cleanId);
                 if (Files.exists(worldCartridge.resolve("main.lua"))) {
