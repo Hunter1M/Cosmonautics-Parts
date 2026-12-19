@@ -152,7 +152,7 @@ public class RocketNauticsClient {
         int barHeight = 12;
         int y = height - 15;
 
-        String text = "COSMONAUTICS PARTS";
+        String text = "COSMONAUTICS: PARTS & ASTRA TRANSIT";
         int textWidth = mc.font.width(text);
         int boxWidth = textWidth + 10;
 
@@ -167,7 +167,7 @@ public class RocketNauticsClient {
         String dimension = mc.level.dimension().location().getPath();
         double altitude = mc.player.getY();
 
-        drawPanel(guiGraphics, "§6§lCOSMONAUTICS PARTS DEBUG", x, y, 0xFFFFFF);
+        drawPanel(guiGraphics, "§6§lCOSMONAUTICS DEBUG", x, y, 0xFFFFFF);
         y += LINE_HEIGHT + 4;
 
         SubLevel ship = Sable.HELPER.getContaining(mc.level, mc.player.blockPosition());

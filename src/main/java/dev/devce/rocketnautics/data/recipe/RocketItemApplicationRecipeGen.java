@@ -15,7 +15,7 @@ import java.util.concurrent.CompletableFuture;
 public class RocketItemApplicationRecipeGen extends ItemApplicationRecipeGen {
 
     GeneratedRecipe TITANIUM = create("titanium_casing", b -> b.require(AllBlocks.COPPER_CASING)
-            .require(RocketItems.TITANIUM_ALLOY_SHEET)
+            .require(dev.devce.rocketnautics.registry.RocketTags.MetalTags.TITANIUM_ALLOY.plates)
             .output(RocketBlocks.TITANIUM_CASING));
 
     public RocketItemApplicationRecipeGen(PackOutput output, CompletableFuture<HolderLookup.Provider> registries) {

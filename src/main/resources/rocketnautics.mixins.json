@@ -15,7 +15,9 @@
     "PlayerRendererMixin",
     "MouseHandlerMixin",
     "PlayerModelMixin",
-    "RemainingAirOverlayMixin"
+    "RemainingAirOverlayMixin",
+    "MoonSkyBackdropMixin",
+    "SeamlessTransitionMixin"
   ],
   "injectors": {
     "defaultRequire": 1

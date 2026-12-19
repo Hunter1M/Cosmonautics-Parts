@@ -1,0 +1,33 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ad_astra"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "#": {
+      "tag": "ad_astra:steel_plates"
+    },
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "C": {
+      "item": "minecraft:ender_pearl"
+    },
+    "E": {
+      "item": "ad_astra:steel_engine"
+    }
+  },
+  "pattern": [
+    "T#T",
+    "#C#",
+    "TET"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:tier_1_transit_module"
+  }
+}

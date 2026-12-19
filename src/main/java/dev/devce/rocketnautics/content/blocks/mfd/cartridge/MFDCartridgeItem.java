@@ -1,10 +1,9 @@
 package dev.devce.rocketnautics.content.blocks.mfd.cartridge;
 
+import dev.devce.rocketnautics.client.RocketClientHooks;
 import dev.devce.rocketnautics.content.blocks.MFDBlock;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDBlockEntity;
-import dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDCartridgeEditorScreen;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -21,8 +20,6 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.List;
 
@@ -73,7 +70,7 @@ public class MFDCartridgeItem extends Item {
                             player.drop(prev, false);
                         }
                     }
-                    mfd.insertCartridge(stack.copy());
+                    mfd.insertCartridge(stack.copyWithCount(1));
                     if (player != null && !player.isCreative()) {
                         stack.shrink(1);
                     }
@@ -96,14 +93,9 @@ public class MFDCartridgeItem extends Item {
                 id = "pong";
                 setCartridgeId(stack, id);
             }
-            openEditor(id, hand);
+            RocketClientHooks.openMFDCartridgeEditor(id, hand);
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    private void openEditor(String id, InteractionHand hand) {
-        Minecraft.getInstance().setScreen(new MFDCartridgeEditorScreen(id, hand));
     }
 
     @Override

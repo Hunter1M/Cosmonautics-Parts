@@ -81,6 +81,8 @@ public class RocketTags {
         public final ItemLikeTag storageBlocks;
         public final TagKey<Item> nuggets;
         public final TagKey<Item> plates;
+        public final TagKey<Item> sheets;
+        public final TagKey<Item> crushedRaw;
 
         public final boolean hasOre;
         public final ItemLikeTag ores;
@@ -98,6 +100,8 @@ public class RocketTags {
             this.storageBlocks = new ItemLikeTag("storage_blocks/" + this.name);
             this.nuggets = itemTag("nuggets/" + this.name);
             this.plates = itemTag("plates/" + this.name);
+            this.sheets = itemTag("sheets/" + this.name);
+            this.crushedRaw = itemTag("crushed_raw_materials/" + this.name);
 
             this.hasOre = hasOre;
             this.ores = new ItemLikeTag("ores/" + this.name);
@@ -129,6 +133,14 @@ public class RocketTags {
 
         public TagKey<Item> plates() {
             return plates;
+        }
+
+        public TagKey<Item> sheets() {
+            return sheets;
+        }
+
+        public TagKey<Item> crushedRaw() {
+            return crushedRaw;
         }
 
         public TagKey<Item> rawOres() {

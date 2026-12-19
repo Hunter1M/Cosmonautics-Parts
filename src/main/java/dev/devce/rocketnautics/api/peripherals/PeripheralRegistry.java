@@ -83,4 +83,14 @@ public class PeripheralRegistry {
         }
         return null;
     }
+
+    public static void clearLevel(Level level) {
+        if (level != null) {
+            REGISTRY.remove(level);
+        }
+    }
+
+    public static void clear() {
+        REGISTRY.clear();
+    }
 }

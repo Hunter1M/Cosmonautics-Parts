@@ -1,0 +1,7 @@
+{
+  "dimension": "ad_astra:mars",
+  "priority": 1100,
+  "universal_drag": 0.002,
+  "base_gravity": [0.0, -3.72, 0.0],
+  "base_pressure": 0.01
+}

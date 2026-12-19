@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "rocketnautics:block/tier_2_transit_module"
+    }
+  }
+}

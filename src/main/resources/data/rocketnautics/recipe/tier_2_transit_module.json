@@ -1,0 +1,33 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ad_astra"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "#": {
+      "tag": "ad_astra:desh_plates"
+    },
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "C": {
+      "item": "rocketnautics:tier_1_transit_module"
+    },
+    "E": {
+      "item": "ad_astra:desh_engine"
+    }
+  },
+  "pattern": [
+    "T#T",
+    "#C#",
+    "TET"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:tier_2_transit_module"
+  }
+}

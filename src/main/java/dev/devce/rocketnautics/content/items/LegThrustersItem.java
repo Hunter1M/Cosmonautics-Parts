@@ -112,8 +112,10 @@ public class LegThrustersItem extends BaseArmorItem {
         }
 
         boolean inFluid = !entity.isEyeInFluidType(NeoForgeMod.EMPTY_TYPE.value());
+        String dimId = level.dimension().location().toString();
+        boolean inSpace = dimId.endsWith("_orbit") || dimId.equals("ad_astra:moon") || dimId.equals("ad_astra:mercury");
 
-        int period = inFluid ? 2 : 1;
+        int period = inSpace ? 4 : inFluid ? 2 : 1;
 
         if (level.getGameTime() % period == 0)
             BacktankUtil.consumeAir(entity, backtanks.getFirst(), RocketConfig.SERVER.legThrusterBaseConsumption.getAsInt());
@@ -163,9 +165,6 @@ public class LegThrustersItem extends BaseArmorItem {
         }
 
         ItemStack worn = getWornItem(entity);
-        if (((LegThrustersItem) worn.getItem()).isActive(worn)) {
-            return true;
-        }
-        return true;
+        return ((LegThrustersItem) worn.getItem()).isActive(worn);
     }
 }

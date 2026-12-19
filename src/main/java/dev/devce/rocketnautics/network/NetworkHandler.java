@@ -2,19 +2,40 @@ package dev.devce.rocketnautics.network;
 
 import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.api.FreeMotionEntity;
+import dev.devce.rocketnautics.client.RocketClientHooks;
+import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.items.JetpackItem;
 import dev.devce.rocketnautics.content.items.LegThrustersItem;
+import dev.devce.rocketnautics.content.sputnik.model.SputnikGraph;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload;
+import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.sublevel.SubLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
 
 public class NetworkHandler {
+    private static final double MAX_SPUTNIK_REACH_SQR = 64.0 * 64.0;
+    private static final int MAX_GRAPH_BYTES = 256 * 1024;
+    private static final double MAX_FREE_MOTION_SPEED_SQR = 50.0 * 50.0;
+
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(RocketNautics.MODID).versioned("1.0");
@@ -34,49 +55,69 @@ public class NetworkHandler {
         registrar.playToClient(
             FreeMotionSyncPayload.TYPE,
             FreeMotionSyncPayload.CODEC,
-            (payload, context) -> context.enqueueWork(() -> handleFreeMotionClientSync(payload))
+            (payload, context) -> context.enqueueWork(() -> {
+                if (FMLEnvironment.dist == Dist.CLIENT) {
+                    RocketClientHooks.handleFreeMotionClientSync(payload);
+                }
+            })
         );
 
         registrar.playToServer(
             JetpackTogglePayload.TYPE,
             JetpackTogglePayload.CODEC,
-            (payload, context) -> context.enqueueWork(() -> JetpackItem.toggle((ServerPlayer) context.player()))
+            (payload, context) -> context.enqueueWork(() -> {
+                if (context.player() instanceof ServerPlayer sp) {
+                    JetpackItem.toggle(sp);
+                }
+            })
         );
 
         registrar.playToServer(
             DampenersTogglePayload.TYPE,
             DampenersTogglePayload.CODEC,
-            (payload, context) -> context.enqueueWork(() -> LegThrustersItem.toggle((ServerPlayer) context.player()))
+            (payload, context) -> context.enqueueWork(() -> {
+                if (context.player() instanceof ServerPlayer sp) {
+                    LegThrustersItem.toggle(sp);
+                }
+            })
         );
 
         registrar.playToServer(
-                SputnikNodeSyncPayload.TYPE,
-                SputnikNodeSyncPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikSync(context.player(), payload.pos(), payload.graphData()))
+            SputnikNodeSyncPayload.TYPE,
+            SputnikNodeSyncPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> handleSputnikSync(context.player(), payload.pos(), payload.graphData()))
         );
 
         registrar.playToServer(
-                dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload.TYPE,
-                dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikOpenRequest(context.player(), payload.pos()))
+            SputnikOpenRequestPayload.TYPE,
+            SputnikOpenRequestPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> handleSputnikOpenRequest(context.player(), payload.pos()))
         );
 
         registrar.playToClient(
-                dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload.TYPE,
-                dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikOpenClient(payload))
+            SputnikOpenClientPayload.TYPE,
+            SputnikOpenClientPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> {
+                if (FMLEnvironment.dist == Dist.CLIENT) {
+                    RocketClientHooks.handleSputnikOpenClient(payload);
+                }
+            })
         );
 
         registrar.playToServer(
-                dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload.TYPE,
-                dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handleSputnikSaveGraph(context.player(), payload.pos(), payload.sputnikId(), payload.graphBytes()))
+            SputnikSaveGraphPayload.TYPE,
+            SputnikSaveGraphPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> handleSputnikSaveGraph(context.player(), payload.pos(), payload.sputnikId(), payload.graphBytes()))
         );
 
         registrar.playToClient(
-                PlayAudioPayload.TYPE,
-                PlayAudioPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> handlePlayAudio(payload))
+            PlayAudioPayload.TYPE,
+            PlayAudioPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> {
+                if (FMLEnvironment.dist == Dist.CLIENT) {
+                    RocketClientHooks.handlePlayAudio(payload);
+                }
+            })
         );
     }
 
@@ -86,25 +127,35 @@ public class NetworkHandler {
             fme.setAmbulant(payload.isAmbulant());
             fme.setMovementAcceleration(payload.movementAcceleration());
             fme.setDampenerForce(payload.dampenerForce());
-            if (!payload.is6DOFEnabled() && context.player() instanceof net.minecraft.world.entity.player.Player player) {
+            if (!payload.is6DOFEnabled() && context.player() instanceof Player player) {
                 player.setSwimming(false);
-                player.setPose(net.minecraft.world.entity.Pose.STANDING);
+                player.setPose(Pose.STANDING);
             }
         }
     }
 
     private static void handleFreeMotionMovement(IPayloadContext context, FreeMotionPayload payload) {
         if (!(context.player() instanceof ServerPlayer player)) return;
-        if (!(player instanceof FreeMotionEntity fme)) return;
+        if (!(player instanceof FreeMotionEntity fme) || !fme.is6DOFEnabled()) return;
 
-        fme.setOrientation(payload.orientation());
-        player.setDeltaMovement(new Vec3(payload.deltaMovement()));
+        Quaternionf q = payload.orientation();
+        if (q == null || !Float.isFinite(q.x) || !Float.isFinite(q.y) || !Float.isFinite(q.z) || !Float.isFinite(q.w)) {
+            return;
+        }
+
+        Vec3 vel = new Vec3(payload.deltaMovement());
+        if (!Double.isFinite(vel.x) || !Double.isFinite(vel.y) || !Double.isFinite(vel.z) || vel.lengthSqr() > MAX_FREE_MOTION_SPEED_SQR) {
+            return;
+        }
+
+        fme.setOrientation(q);
+        player.setDeltaMovement(vel);
 
         FreeMotionSyncPayload sync = new FreeMotionSyncPayload(
                 player.getId(),
                 fme.is6DOFEnabled(),
                 fme.isAmbulant(),
-                payload.orientation(),
+                q,
                 payload.thrustStrength()
         );
 
@@ -114,95 +165,72 @@ public class NetworkHandler {
         }
     }
 
-    @net.neoforged.api.distmarker.OnlyIn(net.neoforged.api.distmarker.Dist.CLIENT)
-    private static void handleFreeMotionClientSync(FreeMotionSyncPayload payload) {
-        if (net.minecraft.client.Minecraft.getInstance().level == null) return;
-        Entity entity = net.minecraft.client.Minecraft.getInstance().level.getEntity(payload.entityId());
-
-        if (entity instanceof FreeMotionEntity fme) {
-            fme.setOrientation(payload.orientation());
-            fme.set6DOFEnabled(payload.freeMotionEnabled());
-            fme.setAmbulant(payload.ambulant());
-            if (!payload.freeMotionEnabled()) {
-                entity.setSwimming(false);
-                if (entity instanceof net.minecraft.world.entity.player.Player player) {
-                    player.setPose(net.minecraft.world.entity.Pose.STANDING);
-                }
-            }
-            dev.devce.rocketnautics.client.FreeMotionHandler.putThrustStrength(payload.entityId(), payload.thrustStrength());
-        }
-    }
-
-    private static void handleSputnikSync(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos, net.minecraft.nbt.CompoundTag graphData) {
-        net.minecraft.world.level.Level foundLevel = findSputnikLevel(player, pos);
-        if (foundLevel != null && foundLevel.getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik) {
+    private static void handleSputnikSync(Player player, BlockPos pos, CompoundTag graphData) {
+        SputnikBlockEntity sputnik = findReachableSputnik(player, pos);
+        if (sputnik != null && sputnik.getLevel() != null) {
             sputnik.setChanged();
-            foundLevel.sendBlockUpdated(pos, sputnik.getBlockState(), sputnik.getBlockState(), 3);
+            sputnik.getLevel().sendBlockUpdated(pos, sputnik.getBlockState(), sputnik.getBlockState(), 3);
         }
     }
 
-    private static void handleSputnikOpenRequest(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos) {
+    private static void handleSputnikOpenRequest(Player player, BlockPos pos) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
-        net.minecraft.world.level.Level foundLevel = findSputnikLevel(player, pos);
-        if (foundLevel != null && foundLevel.getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik) {
+        SputnikBlockEntity sputnik = findReachableSputnik(serverPlayer, pos);
+        if (sputnik != null) {
             int spId = sputnik.getSputnikId();
             if (spId <= 0) {
-                spId = dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.allocateId(serverPlayer.getServer());
+                spId = SputnikStorageManager.allocateId(serverPlayer.getServer());
                 sputnik.setSputnikId(spId);
                 sputnik.setChanged();
             }
-            dev.devce.rocketnautics.content.sputnik.model.SputnikGraph graph = sputnik.getGraph();
-            byte[] bytes = dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.serializeToGzip(graph);
-            PacketDistributor.sendToPlayer(serverPlayer, new dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload(pos, spId, bytes));
+            SputnikGraph graph = sputnik.getGraph();
+            byte[] bytes = SputnikStorageManager.serializeToGzip(graph);
+            PacketDistributor.sendToPlayer(serverPlayer, new SputnikOpenClientPayload(pos, spId, bytes));
         }
     }
 
-    @net.neoforged.api.distmarker.OnlyIn(net.neoforged.api.distmarker.Dist.CLIENT)
-    private static void handleSputnikOpenClient(dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload payload) {
-        dev.devce.rocketnautics.content.sputnik.model.SputnikGraph graph =
-                dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.deserializeFromGzip(payload.graphBytes());
-        net.minecraft.client.Minecraft.getInstance().setScreen(
-                new dev.devce.rocketnautics.client.ui.imgui.SputnikImGuiScreen(payload.pos(), payload.sputnikId(), graph));
-    }
-
-    private static void handleSputnikSaveGraph(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos, int sputnikId, byte[] graphBytes) {
+    private static void handleSputnikSaveGraph(Player player, BlockPos pos, int sputnikId, byte[] graphBytes) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
-        dev.devce.rocketnautics.content.sputnik.model.SputnikGraph graph =
-                dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.deserializeFromGzip(graphBytes);
-        dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.saveGraph(serverPlayer.getServer(), sputnikId, graph);
+        if (graphBytes == null || graphBytes.length > MAX_GRAPH_BYTES) return;
 
-        net.minecraft.world.level.Level foundLevel = findSputnikLevel(player, pos);
-        if (foundLevel != null && foundLevel.getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity sputnik) {
-            sputnik.setSputnikId(sputnikId);
-            sputnik.setGraph(graph);
-            sputnik.setChanged();
-        }
+        SputnikBlockEntity sputnik = findReachableSputnik(serverPlayer, pos);
+        if (sputnik == null) return;
+
+        int effectiveId = sputnik.getSputnikId() > 0 ? sputnik.getSputnikId() : sputnikId;
+        if (effectiveId <= 0) return;
+
+        SputnikGraph graph = SputnikStorageManager.deserializeFromGzip(graphBytes);
+        SputnikStorageManager.saveGraph(serverPlayer.getServer(), effectiveId, graph);
+
+        sputnik.setSputnikId(effectiveId);
+        sputnik.setGraph(graph);
+        sputnik.setChanged();
     }
 
-    private static net.minecraft.world.level.Level findSputnikLevel(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos) {
-        if (player.level().getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity) {
-            return player.level();
+    private static SputnikBlockEntity findReachableSputnik(Player player, BlockPos pos) {
+        if (player == null || pos == null) return null;
+        Level level = player.level();
+        if (!level.isLoaded(pos)) return null;
+        if (!(level.getBlockEntity(pos) instanceof SputnikBlockEntity sputnik) || sputnik.isRemoved()) {
+            return null;
         }
-        if (player.getServer() != null) {
-            for (net.minecraft.server.level.ServerLevel serverLevel : player.getServer().getAllLevels()) {
-                if (serverLevel.getBlockEntity(pos) instanceof dev.devce.rocketnautics.content.blocks.SputnikBlockEntity) {
-                    return serverLevel;
-                }
-            }
+
+        Vector3d worldPos = new Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        SubLevel sub = Sable.HELPER.getContaining(level, pos);
+        if (sub != null && !sub.isRemoved()) {
+            sub.logicalPose().transformPosition(worldPos);
         }
-        return null;
+
+        if (player.distanceToSqr(worldPos.x, worldPos.y, worldPos.z) > MAX_SPUTNIK_REACH_SQR) {
+            return null;
+        }
+        return sputnik;
     }
 
-    @net.neoforged.api.distmarker.OnlyIn(net.neoforged.api.distmarker.Dist.CLIENT)
-    private static void handlePlayAudio(PlayAudioPayload payload) {
-        dev.devce.rocketnautics.client.ClientSynthAudio.play(payload);
-    }
-
-    public static void sendPlayAudio(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos, double frequency, double endFrequency, double volume, double duration, String waveform, double attack, double decay, double sustain, double release, double dutyCycle, double fmFreq, double fmDepth, double lfoFreq, double lfoDepth, String harmonics, String formula) {
+    public static void sendPlayAudio(Level level, BlockPos pos, double frequency, double endFrequency, double volume, double duration, String waveform, double attack, double decay, double sustain, double release, double dutyCycle, double fmFreq, double fmDepth, double lfoFreq, double lfoDepth, String harmonics, String formula) {
         if (level instanceof ServerLevel serverLevel) {
             PlayAudioPayload payload = new PlayAudioPayload(pos, frequency, endFrequency, volume, duration, waveform, attack, decay, sustain, release, dutyCycle, fmFreq, fmDepth, lfoFreq, lfoDepth, harmonics, formula);
             PacketDistributor.sendToPlayersNear(serverLevel, null, pos.getX(), pos.getY(), pos.getZ(), 64.0, payload);
         }
     }
-
 }

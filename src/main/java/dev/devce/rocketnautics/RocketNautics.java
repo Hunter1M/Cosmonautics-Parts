@@ -14,6 +14,8 @@ import com.simibubi.create.foundation.item.TooltipModifier;
 import com.tterrag.registrate.util.nullness.NonNullSupplier;
 
 import dev.devce.rocketnautics.compat.computercraft.ComputerCraftCompat;
+import dev.devce.rocketnautics.compat.transit.TransitBlocks;
+import dev.devce.rocketnautics.compat.transit.TransitCompat;
 import dev.devce.rocketnautics.content.physics.GlobalSpacePhysicsHandler;
 import dev.devce.rocketnautics.data.RocketDatagen;
 import dev.devce.rocketnautics.network.NetworkHandler;
@@ -75,6 +77,7 @@ public class RocketNautics {
 
         RocketItems.init();
         RocketBlocks.init();
+        TransitBlocks.register(modEventBus);
         RocketTabs.register(modEventBus);
         RocketBlockEntities.register(modEventBus);
         RocketParticles.register(modEventBus);
@@ -102,6 +105,8 @@ public class RocketNautics {
 
         if (ModList.get().isLoaded("computercraft"))
             ComputerCraftCompat.init();
+
+        TransitCompat.init(modEventBus, modContainer);
     }
 
     public static ResourceLocation path(final String path) {
@@ -169,6 +174,19 @@ public class RocketNautics {
     @SubscribeEvent
     public void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
         dev.devce.rocketnautics.api.radio.RadioNetworkManager.setServer(null);
+        GlobalSpacePhysicsHandler.clear();
+        dev.devce.rocketnautics.api.peripherals.PeripheralRegistry.clear();
+        dev.devce.rocketnautics.content.blocks.LinkedSignalHandler.clear();
+        dev.devce.rocketnautics.content.physics.SubLevelFuelMassTracker.clear();
+        dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.clear();
+    }
+
+    @SubscribeEvent
+    public void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof Level level && !level.isClientSide()) {
+            dev.devce.rocketnautics.api.peripherals.PeripheralRegistry.clearLevel(level);
+            dev.devce.rocketnautics.content.blocks.LinkedSignalHandler.onWorldUnload(level);
+        }
     }
 
     @SubscribeEvent
@@ -178,9 +196,5 @@ public class RocketNautics {
         if (!event.getLevel().isClientSide()) {
             dev.devce.rocketnautics.content.blocks.LinkedSignalHandler.tick(event.getLevel());
         }
-    }
-
-    @SubscribeEvent
-    public void onLevelUnload(LevelEvent.Unload event) {
     }
 }

@@ -1,0 +1,33 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "ad_astra"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "#": {
+      "tag": "ad_astra:ostrum_plates"
+    },
+    "T": {
+      "tag": "c:plates/titanium_alloy"
+    },
+    "C": {
+      "item": "rocketnautics:tier_2_transit_module"
+    },
+    "E": {
+      "item": "ad_astra:ostrum_engine"
+    }
+  },
+  "pattern": [
+    "T#T",
+    "#C#",
+    "TET"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:tier_3_transit_module"
+  }
+}

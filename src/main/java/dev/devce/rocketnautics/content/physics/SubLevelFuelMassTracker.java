@@ -47,13 +47,17 @@ public final class SubLevelFuelMassTracker {
         TANKS_BY_SUBLEVEL.remove(subLevelId);
     }
 
+    public static void clear() {
+        TANKS_BY_SUBLEVEL.clear();
+    }
+
     public static List<TankFuel> getFuelData(ServerSubLevel subLevel) {
         if (subLevel == null || !RocketConfig.SERVER.fuelMassEnabled.get() || RocketConfig.SERVER.massMultiplier.get() <= 0.0) {
             return Collections.emptyList();
         }
 
         Set<FluidTankBlockEntity> tanks = TANKS_BY_SUBLEVEL.get(subLevel.getUniqueId());
-        if (tanks == null || tanks.isEmpty()) {
+        if (tanks == null) {
             scanAndPopulateTanks(subLevel);
             tanks = TANKS_BY_SUBLEVEL.get(subLevel.getUniqueId());
         }
@@ -143,8 +147,6 @@ public final class SubLevelFuelMassTracker {
                 }
             }
         }
-        if (!set.isEmpty()) {
-            TANKS_BY_SUBLEVEL.put(subLevel.getUniqueId(), set);
-        }
+        TANKS_BY_SUBLEVEL.put(subLevel.getUniqueId(), set);
     }
 }

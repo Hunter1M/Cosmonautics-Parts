@@ -18,42 +18,6 @@
       }
     ]
   },
-  "music.arcadia": {
-    "category": "music",
-    "sounds": [
-      {
-        "name": "rocketnautics:music/arcadia",
-        "stream": true
-      }
-    ]
-  },
-  "music.pale_dot_in_the_sky": {
-    "category": "music",
-    "sounds": [
-      {
-        "name": "rocketnautics:music/pale_dot_in_the_sky",
-        "stream": true
-      }
-    ]
-  },
-  "music.reflecting_satellites": {
-    "category": "music",
-    "sounds": [
-      {
-        "name": "rocketnautics:music/reflecting_satellites",
-        "stream": true
-      }
-    ]
-  },
-  "music.solar_sails": {
-    "category": "music",
-    "sounds": [
-      {
-        "name": "rocketnautics:music/solar_sails",
-        "stream": true
-      }
-    ]
-  },
   "sonic_boom": {
     "category": "neutral",
     "subtitle": "subtitles.rocketnautics.sonic_boom",
@@ -61,16 +25,6 @@
       {
         "name": "rocketnautics:sonic_boom",
         "stream": false
-      }
-    ]
-  },
-  "high_wind": {
-    "category": "player",
-    "subtitle": "subtitles.rocketnautics.high_wind",
-    "sounds": [
-      {
-        "name": "rocketnautics:high_wind",
-        "stream": true
       }
     ]
   },

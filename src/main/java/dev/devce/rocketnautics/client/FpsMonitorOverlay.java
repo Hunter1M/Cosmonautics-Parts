@@ -139,7 +139,7 @@ public class FpsMonitorOverlay {
         int curY = y + 6;
 
         // Header
-        g.drawString(font, "⚡ COSMONAUTICS PARTS MONITOR ⚡", x + 10, curY, 0xFF00E5FF, false);
+        g.drawString(font, "⚡ COSMONAUTICS MONITOR ⚡", x + 10, curY, 0xFF00E5FF, false);
         curY += 14;
 
         g.fill(x + 6, curY, x + width - 6, curY + 1, 0x33FFFFFF);

@@ -26,17 +26,22 @@ public class CopperWireBlockEntity extends BlockEntity implements IHaveGoggleInf
     public static final int WIRE_TRANSFER_RATE = 1000;
 
     private final WireEnergyStorage energyStorage;
+    private final Map<Direction, IEnergyStorage> sidedStorages = new EnumMap<>(Direction.class);
+    private boolean routing = false;
     private int lastTransferredEnergy = 0;
     private int currentTransferRate = 0;
     private int syncCooldown = 0;
 
     public CopperWireBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
-        this.energyStorage = new WireEnergyStorage();
+        this.energyStorage = new WireEnergyStorage(null);
+        for (Direction dir : Direction.values()) {
+            this.sidedStorages.put(dir, new WireEnergyStorage(dir));
+        }
     }
 
     public IEnergyStorage getEnergyStorage(@Nullable Direction side) {
-        return energyStorage;
+        return side == null ? energyStorage : sidedStorages.get(side);
     }
 
     public void tick() {
@@ -46,6 +51,8 @@ public class CopperWireBlockEntity extends BlockEntity implements IHaveGoggleInf
             int previousTransferred = lastTransferredEnergy;
             lastTransferredEnergy = currentTransferRate;
             currentTransferRate = 0;
+
+            pullFromSources();
 
             if (energyStorage.getEnergyStored() > 0) {
                 pushBufferToConsumers();
@@ -60,72 +67,118 @@ public class CopperWireBlockEntity extends BlockEntity implements IHaveGoggleInf
         }
     }
 
+    private void pullFromSources() {
+        if (level == null || routing) return;
+        BlockState state = getBlockState();
+        if (!(state.getBlock() instanceof CopperWireBlock)) return;
+
+        for (Direction dir : Direction.values()) {
+            if (!state.getValue(CopperWireBlock.PROPERTY_BY_DIRECTION.get(dir))) continue;
+            BlockPos neighborPos = worldPosition.relative(dir);
+            BlockEntity neighborBe = level.getBlockEntity(neighborPos);
+            if (neighborBe instanceof CopperWireBlockEntity || neighborBe instanceof dev.devce.rocketnautics.content.blocks.solar.SolarPanelBlockEntity) {
+                continue;
+            }
+
+            IEnergyStorage source = level.getCapability(Capabilities.EnergyStorage.BLOCK, neighborPos, dir.getOpposite());
+            if (source == null || !source.canExtract()) continue;
+
+            int available = source.extractEnergy(WIRE_TRANSFER_RATE, true);
+            if (available <= 0) continue;
+
+            int accepted = routeEnergy(available, true, neighborPos, false);
+            if (accepted > 0) {
+                int pulled = source.extractEnergy(accepted, false);
+                if (pulled > 0) {
+                    routeEnergy(pulled, false, neighborPos, false);
+                }
+            }
+        }
+    }
+
     private void pushBufferToConsumers() {
         Set<BlockPos> visited = new HashSet<>();
         visited.add(worldPosition);
         List<ConsumerTarget> consumers = new ArrayList<>();
-        findConsumers(worldPosition, visited, consumers, 64);
+        findConsumers(worldPosition, visited, consumers, 64, null);
 
         if (consumers.isEmpty()) return;
 
         int toDistribute = Math.min(energyStorage.getEnergyStored(), WIRE_TRANSFER_RATE);
         int perConsumer = Math.max(1, toDistribute / consumers.size());
 
-        for (ConsumerTarget target : consumers) {
-            if (energyStorage.getEnergyStored() <= 0) break;
-            int accepted = target.storage.receiveEnergy(Math.min(energyStorage.getEnergyStored(), perConsumer), false);
-            if (accepted > 0) {
-                energyStorage.extractInternal(accepted);
-                currentTransferRate += accepted;
+        routing = true;
+        try {
+            for (ConsumerTarget target : consumers) {
+                if (energyStorage.getEnergyStored() <= 0) break;
+                int accepted = target.storage.receiveEnergy(Math.min(energyStorage.getEnergyStored(), perConsumer), false);
+                if (accepted > 0) {
+                    energyStorage.extractInternal(accepted);
+                    currentTransferRate += accepted;
+                }
             }
+        } finally {
+            routing = false;
         }
     }
 
     public int routeEnergy(int maxReceive, boolean simulate) {
-        if (level == null || maxReceive <= 0) return 0;
+        return routeEnergy(maxReceive, simulate, null, true);
+    }
 
-        Set<BlockPos> visited = new HashSet<>();
-        visited.add(worldPosition);
-        List<ConsumerTarget> consumers = new ArrayList<>();
-        findConsumers(worldPosition, visited, consumers, 64);
+    public int routeEnergy(int maxReceive, boolean simulate, @Nullable BlockPos sourcePos, boolean allowBuffer) {
+        if (level == null || maxReceive <= 0 || routing) return 0;
 
-        if (consumers.isEmpty()) {
-            return energyStorage.receiveInternal(maxReceive, simulate);
-        }
-
-        int remaining = Math.min(maxReceive, WIRE_TRANSFER_RATE);
-        int totalAccepted = 0;
-
-        int perConsumer = Math.max(1, remaining / consumers.size());
-        for (ConsumerTarget target : consumers) {
-            if (remaining <= 0) break;
-            int amount = Math.min(remaining, perConsumer);
-            int accepted = target.storage.receiveEnergy(amount, simulate);
-            if (accepted > 0) {
-                remaining -= accepted;
-                totalAccepted += accepted;
+        routing = true;
+        try {
+            Set<BlockPos> visited = new HashSet<>();
+            visited.add(worldPosition);
+            if (sourcePos != null) {
+                visited.add(sourcePos);
             }
-        }
+            List<ConsumerTarget> consumers = new ArrayList<>();
+            findConsumers(worldPosition, visited, consumers, 64, sourcePos);
 
-        if (remaining > 0) {
+            if (consumers.isEmpty()) {
+                return allowBuffer ? energyStorage.receiveInternal(maxReceive, simulate) : 0;
+            }
+
+            int remaining = Math.min(maxReceive, WIRE_TRANSFER_RATE);
+            int totalAccepted = 0;
+
+            int perConsumer = Math.max(1, remaining / consumers.size());
             for (ConsumerTarget target : consumers) {
                 if (remaining <= 0) break;
-                int accepted = target.storage.receiveEnergy(remaining, simulate);
+                int amount = Math.min(remaining, perConsumer);
+                int accepted = target.storage.receiveEnergy(amount, simulate);
                 if (accepted > 0) {
                     remaining -= accepted;
                     totalAccepted += accepted;
                 }
             }
-        }
 
-        if (!simulate) {
-            currentTransferRate += totalAccepted;
-        }
+            if (remaining > 0) {
+                for (ConsumerTarget target : consumers) {
+                    if (remaining <= 0) break;
+                    int accepted = target.storage.receiveEnergy(remaining, simulate);
+                    if (accepted > 0) {
+                        remaining -= accepted;
+                        totalAccepted += accepted;
+                    }
+                }
+            }
 
-        return totalAccepted;
+            if (!simulate) {
+                currentTransferRate += totalAccepted;
+            }
+
+            return totalAccepted;
+        } finally {
+            routing = false;
+        }
     }
 
-    private void findConsumers(BlockPos current, Set<BlockPos> visited, List<ConsumerTarget> consumers, int maxDepth) {
+    private void findConsumers(BlockPos current, Set<BlockPos> visited, List<ConsumerTarget> consumers, int maxDepth, @Nullable BlockPos excludePos) {
         if (maxDepth <= 0 || level == null) return;
 
         BlockState state = level.getBlockState(current);
@@ -135,12 +188,12 @@ public class CopperWireBlockEntity extends BlockEntity implements IHaveGoggleInf
             if (!state.getValue(CopperWireBlock.PROPERTY_BY_DIRECTION.get(dir))) continue;
 
             BlockPos neighborPos = current.relative(dir);
-            if (visited.contains(neighborPos)) continue;
+            if (visited.contains(neighborPos) || neighborPos.equals(excludePos)) continue;
 
             BlockState neighborState = level.getBlockState(neighborPos);
             if (neighborState.getBlock() instanceof CopperWireBlock) {
                 visited.add(neighborPos);
-                findConsumers(neighborPos, visited, consumers, maxDepth - 1);
+                findConsumers(neighborPos, visited, consumers, maxDepth - 1, excludePos);
             } else {
                 visited.add(neighborPos);
                 IEnergyStorage neighborStorage = level.getCapability(Capabilities.EnergyStorage.BLOCK, neighborPos, dir.getOpposite());
@@ -205,21 +258,34 @@ public class CopperWireBlockEntity extends BlockEntity implements IHaveGoggleInf
 
     private class WireEnergyStorage implements IEnergyStorage {
 
+        @Nullable
+        private final Direction side;
         private int energy = 0;
+
+        WireEnergyStorage(@Nullable Direction side) {
+            this.side = side;
+        }
 
         @Override
         public int receiveEnergy(int maxReceive, boolean simulate) {
-            return routeEnergy(maxReceive, simulate);
+            BlockPos sourcePos = side != null ? worldPosition.relative(side) : null;
+            return routeEnergy(maxReceive, simulate, sourcePos, true);
         }
 
         @Override
         public int extractEnergy(int maxExtract, boolean simulate) {
-            return 0;
+            if (maxExtract <= 0) return 0;
+            int extracted = Math.min(energyStorage.energy, Math.min(maxExtract, WIRE_TRANSFER_RATE));
+            if (!simulate && extracted > 0) {
+                energyStorage.extractInternal(extracted);
+                currentTransferRate += extracted;
+            }
+            return extracted;
         }
 
         @Override
         public int getEnergyStored() {
-            return energy;
+            return energyStorage.energy;
         }
 
         @Override
@@ -229,7 +295,7 @@ public class CopperWireBlockEntity extends BlockEntity implements IHaveGoggleInf
 
         @Override
         public boolean canExtract() {
-            return false;
+            return true;
         }
 
         @Override
@@ -243,7 +309,7 @@ public class CopperWireBlockEntity extends BlockEntity implements IHaveGoggleInf
 
         int receiveInternal(int maxReceive, boolean simulate) {
             int accepted = Math.min(maxReceive, Math.min(WIRE_CAPACITY - energy, WIRE_TRANSFER_RATE));
-            if (!simulate) {
+            if (!simulate && accepted > 0) {
                 energy += accepted;
                 setChanged();
             }

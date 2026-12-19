@@ -1,5 +1,5 @@
 plugins {
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.neoforged.moddev' version '2.0.150'
     id 'com.gradleup.shadow' version '9.4.3'
 }
 
@@ -41,6 +41,14 @@ repositories {
     }
 
     maven {
+        name = "BreakInBlocks"
+        url = "https://maven.breakinblocks.com/releases"
+        content {
+            includeGroup "com.breakinblocks.aeroportals"
+        }
+    }
+
+    maven {
         url "https://www.cursemaven.com"
         content {
             includeGroup "curse.maven"
@@ -73,13 +81,13 @@ version = getModVersion()
 group = 'dev.devce.rocketnautics'
 
 base {
-    archivesName = 'cosmonautics-parts'
+    archivesName = 'cosmonautics-parts-astra-transit'
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 neoForge {
-    version = '21.1.249'
+    version = '21.1.252'
 
     runs {
         client {
@@ -121,11 +129,17 @@ dependencies {
     implementation("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     jarJar(api("com.tterrag.registrate:Registrate:$registrate_version"))
 
-    compileOnly("dev.ryanhcode.sable:sable-common-${minecraft_version}:${sable_version}")
+    compileOnly("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") { transitive = false }
     runtimeOnly("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
         exclude group: 'com.tterrag.registrate', module: 'Registrate'
     }
     implementation("dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}:${sable_companion_version}")
+
+    // Optional Ad Astra + AeroPortals planetary transit integration (never bundled)
+    compileOnly "maven.modrinth:ad-astra:${ad_astra_version}"
+    compileOnly "maven.modrinth:resourceful-lib:${resourceful_lib_version}"
+    compileOnly "maven.modrinth:common-storage-lib:${common_storage_lib_version}"
+    compileOnly "com.breakinblocks.aeroportals:aeroportals:${aeroportals_version}"
 
     implementation("dev.ryanhcode.offroad:offroad-neoforge-${minecraft_version}:${offroad_version}") { transitive = false }
     implementation("dev.simulated_team.simulated:simulated-neoforge-${minecraft_version}:${simulated_version}") { transitive = false }

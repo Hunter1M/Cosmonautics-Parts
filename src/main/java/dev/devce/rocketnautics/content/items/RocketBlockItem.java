@@ -17,7 +17,7 @@ public class RocketBlockItem extends BlockItem {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
-        if (FMLEnvironment.dist.isClient() && net.minecraft.client.gui.screens.Screen.hasShiftDown()) {
+        if (FMLEnvironment.dist.isClient() && dev.devce.rocketnautics.client.RocketClientHooks.hasShiftDown()) {
             tooltipComponents.add(Component.literal(" ")); 
             tooltipComponents.add(Component.translatable(this.getDescriptionId() + ".tooltip.shift").withStyle(ChatFormatting.GOLD));
             

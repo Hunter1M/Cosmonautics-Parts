@@ -510,7 +510,7 @@ public final class RocketStandardRecipeGen extends BaseRecipeProvider {
 
     @Override
     public @NotNull String getName() {
-        return "Cosmonautics Parts Standard Recipes";
+        return "Cosmonautics: Parts & Astra Transit Standard Recipes";
     }
 
     public RocketStandardRecipeGen(PackOutput output, CompletableFuture<HolderLookup.Provider> registries) {

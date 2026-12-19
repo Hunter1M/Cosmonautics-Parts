@@ -34,7 +34,7 @@ public class RocketNauticsClientCommands {
                     String status = FpsMonitorOverlay.enabled ? "ENABLED" : "DISABLED";
                     ChatFormatting color = FpsMonitorOverlay.enabled ? ChatFormatting.GREEN : ChatFormatting.RED;
                     Minecraft.getInstance().player.displayClientMessage(
-                        Component.literal("Cosmonautics Parts FPS Monitor: ").append(Component.literal(status).withStyle(color)), true);
+                        Component.literal("Cosmonautics: Parts & Astra Transit FPS Monitor: ").append(Component.literal(status).withStyle(color)), true);
                     return 1;
                 })
             );
@@ -53,7 +53,7 @@ public class RocketNauticsClientCommands {
         String status = newState ? "ENABLED" : "DISABLED";
         ChatFormatting color = newState ? ChatFormatting.GREEN : ChatFormatting.RED;
         
-        mc.player.displayClientMessage(Component.literal("Cosmonautics Parts Debug System: ")
+        mc.player.displayClientMessage(Component.literal("Cosmonautics: Parts & Astra Transit Debug System: ")
             .append(Component.literal(status).withStyle(color)), true);
     }
 }

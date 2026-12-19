@@ -67,7 +67,7 @@ public class RocketItems {
 
     public static final ItemEntry<RocketItem> RAW_TITANIUM = taggedIngredient("raw_titanium", RocketTags.MetalTags.TITANIUM.rawOres, Tags.Items.RAW_MATERIALS);
 
-    public static final ItemEntry<RocketItem> CRUSHED_TITANIUM = taggedIngredient("crushed_raw_titanium", AllTags.AllItemTags.CRUSHED_RAW_MATERIALS.tag);
+    public static final ItemEntry<RocketItem> CRUSHED_TITANIUM = taggedIngredient("crushed_raw_titanium", AllTags.AllItemTags.CRUSHED_RAW_MATERIALS.tag, RocketTags.MetalTags.TITANIUM.crushedRaw);
 
     public static final ItemEntry<RocketItem> TITANIUM_ALLOY = taggedIngredientFireResistant("titanium_alloy", RocketTags.MetalTags.TITANIUM_ALLOY.ingots, Tags.Items.INGOTS);
 
@@ -75,9 +75,9 @@ public class RocketItems {
 
     public static final ItemEntry<RocketItem> TITANIUM_ALLOY_NUGGET = taggedIngredientFireResistant("titanium_alloy_nugget", RocketTags.MetalTags.TITANIUM_ALLOY.nuggets, Tags.Items.NUGGETS);
 
-    public static final ItemEntry<RocketItem> TITANIUM_SHEET = taggedIngredient("titanium_sheet", RocketTags.MetalTags.TITANIUM.plates, RocketTags.ItemTags.PLATES.tag);
+    public static final ItemEntry<RocketItem> TITANIUM_SHEET = taggedIngredient("titanium_sheet", RocketTags.MetalTags.TITANIUM.plates, RocketTags.MetalTags.TITANIUM.sheets, RocketTags.ItemTags.PLATES.tag);
 
-    public static final ItemEntry<RocketItem> TITANIUM_ALLOY_SHEET = taggedIngredientFireResistant("titanium_alloy_sheet", RocketTags.MetalTags.TITANIUM_ALLOY.plates, RocketTags.ItemTags.PLATES.tag);
+    public static final ItemEntry<RocketItem> TITANIUM_ALLOY_SHEET = taggedIngredientFireResistant("titanium_alloy_sheet", RocketTags.MetalTags.TITANIUM_ALLOY.plates, RocketTags.MetalTags.TITANIUM_ALLOY.sheets, RocketTags.ItemTags.PLATES.tag);
 
     public static final ItemEntry<RocketItem> TITANIUM_NOZZLE = taggedIngredientFireResistant("titanium_nozzle", RocketTags.ItemTags.NOZZLES.tag);
 

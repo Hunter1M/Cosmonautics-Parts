@@ -54,7 +54,7 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
     private float lastSyncedTiltX = 0f;
     private float lastSyncedTiltZ = 0f;
 
-    private static final Vector3d tempAngVel = new Vector3d();
+    private final Vector3d tempAngVel = new Vector3d();
 
     public static final int ENERGY_CONSUMPTION_RATE = 200; // 200 FE/t when active
     public static final int ENERGY_CAPACITY = 10000;

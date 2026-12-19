@@ -4,12 +4,11 @@ import com.mojang.serialization.MapCodec;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.foundation.block.IBE;
+import dev.devce.rocketnautics.client.RocketClientHooks;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDBlockEntity;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDPrograms;
 import dev.devce.rocketnautics.content.blocks.mfd.cartridge.MFDCartridgeItem;
-import dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDFocusScreen;
 import dev.devce.rocketnautics.registry.RocketBlockEntities;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -28,8 +27,6 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.phys.BlockHitResult;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.api.distmarker.OnlyIn;
 
 public class MFDBlock extends DirectionalBlock implements IWrenchable, IBE<MFDBlockEntity> {
     public static final MapCodec<MFDBlock> CODEC = simpleCodec(MFDBlock::new);
@@ -62,7 +59,7 @@ public class MFDBlock extends DirectionalBlock implements IWrenchable, IBE<MFDBl
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
         if (!state.is(newState.getBlock())) {
             if (level.isClientSide) {
-                dev.devce.rocketnautics.client.MFDAudioEngine.stop(pos);
+                RocketClientHooks.stopMFDAudio(pos);
             }
         }
         super.onRemove(state, level, pos, newState, isMoving);
@@ -89,7 +86,7 @@ public class MFDBlock extends DirectionalBlock implements IWrenchable, IBE<MFDBl
                             player.drop(prev, false);
                         }
                     }
-                    mfd.insertCartridge(stack.copy());
+                    mfd.insertCartridge(stack.copyWithCount(1));
                     if (!player.isCreative()) {
                         stack.shrink(1);
                         if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
@@ -129,17 +126,11 @@ public class MFDBlock extends DirectionalBlock implements IWrenchable, IBE<MFDBl
             }
 
             if (level.isClientSide) {
-                openFocusScreen(pos);
+                RocketClientHooks.openMFDFocusScreen(pos);
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    private void openFocusScreen(BlockPos pos) {
-        dev.devce.rocketnautics.content.blocks.mfd.MFDInputManager.setFocusedPos(pos);
-        Minecraft.getInstance().setScreen(new MFDFocusScreen(pos));
     }
 
     @Override

@@ -5,6 +5,7 @@ import dan200.computercraft.api.lua.LuaException;
 import dan200.computercraft.api.lua.LuaFunction;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import dev.devce.rocketnautics.api.peripherals.PeripheralRegistry;
+import dev.devce.rocketnautics.compat.transit.TransitCompat;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.blocks.gyrodyne.GyrodyneBlockEntity;
 import dev.devce.rocketnautics.content.blocks.gyrodyne.GyrodyneMode;
@@ -183,5 +184,33 @@ public class SputnikPeripheral implements IPeripheral {
     @LuaFunction(mainThread = true)
     public final List<String> getAvailableGyrodyneModes() {
         return Arrays.stream(GyrodyneMode.values()).map(GyrodyneMode::getSerializedName).toList();
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getTransitInfo() {
+        if (sputnik.getLevel() == null) {
+            return TransitCompat.getShipTelemetry(null);
+        }
+
+        var subLevel = dev.ryanhcode.sable.Sable.HELPER.getContaining(sputnik.getLevel(), sputnik.getBlockPos());
+        if (subLevel instanceof ServerSubLevel serverSubLevel) {
+            return TransitCompat.getShipTelemetry(serverSubLevel);
+        }
+
+        return TransitCompat.getShipTelemetry(null);
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getLifeSupportInfo() {
+        if (sputnik.getLevel() == null) {
+            return TransitCompat.getLifeSupportTelemetry(null, null);
+        }
+
+        var subLevel = dev.ryanhcode.sable.Sable.HELPER.getContaining(sputnik.getLevel(), sputnik.getBlockPos());
+        if (subLevel instanceof ServerSubLevel serverSubLevel) {
+            return TransitCompat.getLifeSupportTelemetry(serverSubLevel, sputnik.getBlockPos());
+        }
+
+        return TransitCompat.getLifeSupportTelemetry(null, null);
     }
 }

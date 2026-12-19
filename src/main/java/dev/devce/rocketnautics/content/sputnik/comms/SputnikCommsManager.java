@@ -81,4 +81,8 @@ public final class SputnikCommsManager {
             CHANNEL_PACKETS.remove(ch);
         }
     }
+
+    public static void clear() {
+        CHANNEL_PACKETS.clear();
+    }
 }

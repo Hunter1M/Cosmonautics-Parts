@@ -4,7 +4,7 @@
   "cookingtime": 100,
   "experience": 0.1,
   "ingredient": {
-    "item": "rocketnautics:crushed_raw_titanium"
+    "tag": "c:crushed_raw_materials/titanium"
   },
   "result": {
     "count": 1,

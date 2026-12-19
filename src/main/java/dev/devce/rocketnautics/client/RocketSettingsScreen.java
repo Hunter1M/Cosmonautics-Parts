@@ -64,7 +64,7 @@ public class RocketSettingsScreen extends Screen {
             super(x, y, 20, 20, Component.empty(),
                 b -> Minecraft.getInstance().setScreen(new RocketSettingsScreen(parent)),
                 DEFAULT_NARRATION);
-            this.setTooltip(Tooltip.create(Component.literal("Cosmonautics Parts Settings")));
+            this.setTooltip(Tooltip.create(Component.literal("Cosmonautics: Parts & Astra Transit Settings")));
         }
 
         @Override
@@ -115,7 +115,7 @@ public class RocketSettingsScreen extends Screen {
     private static final int TEXT_SECONDARY = 0xFF94A3B8;
 
     public RocketSettingsScreen(Screen lastScreen) {
-        super(Component.literal("Cosmonautics Parts Settings"));
+        super(Component.literal("Cosmonautics: Parts & Astra Transit Settings"));
         this.lastScreen = lastScreen;
     }
 
@@ -369,7 +369,7 @@ public class RocketSettingsScreen extends Screen {
         graphics.fill(sidebarWidth + 1, bottomY, this.width, bottomY + 1, BORDER_COLOR);
 
         // 5. Header Texts
-        graphics.drawString(this.font, "Cosmonautics Parts", 16, 17, ACCENT_BLUE, false);
+        graphics.drawString(this.font, "Cosmonautics: Parts & Astra Transit", 16, 17, ACCENT_BLUE, false);
         int headerX = sidebarWidth + 24;
         graphics.drawString(this.font, activeTab.title, headerX, 10, TEXT_PRIMARY, false);
         graphics.drawString(this.font, activeTab.desc, headerX, 24, TEXT_SECONDARY, false);

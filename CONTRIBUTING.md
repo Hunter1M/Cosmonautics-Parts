@@ -1,6 +1,6 @@
-# Contributing to Cosmonautics Parts
+# Contributing to Cosmonautics: Parts & Astra Transit
 
-Thanks for taking the time to contribute to **Cosmonautics Parts**!
+Thanks for taking the time to contribute to **Cosmonautics: Parts & Astra Transit**!
 
 ## Reporting Bugs
 * Provide a clear and descriptive title.

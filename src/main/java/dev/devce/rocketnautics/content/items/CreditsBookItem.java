@@ -46,7 +46,7 @@ public class CreditsBookItem extends Item {
                 List.of(
                     Filterable.passThrough(
                         Component.literal("")
-                            .append(Component.literal("Cosmonautics Parts\n\n")
+                            .append(Component.literal("Cosmonautics: Parts & Astra Transit\n\n")
                                 .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
                             .append(Component.literal("Parts-focused edition\nmaintained by Element1M.\n\nDedicated to everyone\nwho helped make the\noriginal mod possible!\n\n")
                                 .withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC))

@@ -2,9 +2,11 @@ package dev.devce.rocketnautics.content.blocks.mfd;
 
 import dev.devce.rocketnautics.content.blocks.mfd.programs.AltimeterSpeedProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.AttitudeIndicatorProgram;
+import dev.devce.rocketnautics.content.blocks.mfd.programs.CabinLifeSupportProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.ExternalVideoProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.FDAIProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.TerrainMapProgram;
+import dev.devce.rocketnautics.content.blocks.mfd.programs.TransitProgram;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +19,8 @@ public class MFDPrograms {
         register(new AttitudeIndicatorProgram());
         register(new AltimeterSpeedProgram());
         register(new TerrainMapProgram());
+        register(new TransitProgram());
+        register(new CabinLifeSupportProgram());
         register(new ExternalVideoProgram());
     }
 

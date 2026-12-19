@@ -170,6 +170,7 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
                 member.energyStorage.setEnergy(0);
             }
             member.setChanged();
+            level.invalidateCapabilities(member.worldPosition);
             level.sendBlockUpdated(member.worldPosition, member.getBlockState(), member.getBlockState(), 3);
         }
     }
@@ -192,6 +193,7 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
             }
         }
 
+        level.invalidateCapabilities(worldPosition);
         for (SolarPanelBlockEntity neighbor : neighborsToUpdate) {
             neighbor.controllerPos = null;
             neighbor.connectedPanelsCount = 1;
@@ -274,16 +276,28 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
             return 0;
         }
 
-        float sunAngle = level.getSunAngle(1.0f);
-        double sunFactor = Math.max(0.0, Math.cos(sunAngle));
-        if (level.isRaining()) sunFactor *= 0.35;
-        if (level.isThundering()) sunFactor *= 0.15;
+        String dimId = level.dimension().location().toString();
+        boolean isOrbit = dimId.endsWith("_orbit");
+        boolean isVacuum = isOrbit || dimId.equals("ad_astra:moon") || dimId.equals("ad_astra:mercury");
 
-        double orientFactor = (facing == Direction.UP) ? 1.0 : (facing == Direction.DOWN ? 0.0 : 0.6);
+        double sunFactor;
+        if (isOrbit) {
+            sunFactor = 1.0;
+        } else {
+            float sunAngle = level.getSunAngle(1.0f);
+            sunFactor = Math.max(0.0, Math.cos(sunAngle));
+            if (!isVacuum) {
+                if (level.isRaining()) sunFactor *= 0.35;
+                if (level.isThundering()) sunFactor *= 0.15;
+            }
+        }
+
+        double orientFactor = (facing == Direction.UP) ? 1.0 : (facing == Direction.DOWN ? 0.0 : (isOrbit ? 0.75 : 0.6));
         double totalEfficiency = sunFactor * orientFactor;
+        int maxOutput = isOrbit ? MAX_SPACE_GENERATION : (isVacuum ? (int) (MAX_OVERWORLD_GENERATION * 1.5) : MAX_OVERWORLD_GENERATION);
 
         this.efficiency = (float) Math.min(1.0, totalEfficiency);
-        return (int) Math.round(MAX_OVERWORLD_GENERATION * efficiency);
+        return (int) Math.round(maxOutput * efficiency);
     }
 
     private void pushEnergy() {
@@ -300,7 +314,8 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
 
             IEnergyStorage target = level.getCapability(Capabilities.EnergyStorage.BLOCK, targetPos, d.getOpposite());
             if (target != null && target.canReceive()) {
-                int toExtract = Math.min(controller.energyStorage.getEnergyStored(), TRANSFER_PER_PANEL);
+                int maxPush = Math.max(TRANSFER_PER_PANEL, connectedPanelsCount * TRANSFER_PER_PANEL);
+                int toExtract = Math.min(controller.energyStorage.getEnergyStored(), maxPush);
                 int simulated = target.receiveEnergy(toExtract, true);
                 if (simulated > 0) {
                     int drained = controller.energyStorage.extractEnergy(simulated, false);
@@ -360,7 +375,11 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
         return true;
     }
 
+    @Nullable
     public IEnergyStorage getEnergyStorage(@Nullable Direction side) {
+        if (side != null && getBlockState().getBlock() instanceof SolarPanelBlock && side == getBlockState().getValue(SolarPanelBlock.FACING)) {
+            return null;
+        }
         SolarPanelBlockEntity controller = getController();
         return controller != null ? controller.energyStorage : this.energyStorage;
     }

@@ -5,7 +5,7 @@
       "item": "create:copper_casing"
     },
     {
-      "item": "rocketnautics:titanium_alloy_sheet"
+      "tag": "c:plates/titanium_alloy"
     }
   ],
   "results": [

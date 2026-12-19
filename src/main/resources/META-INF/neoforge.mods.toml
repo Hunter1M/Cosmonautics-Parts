@@ -9,11 +9,11 @@ config="rocketnautics.mixins.json"
 [[mods]]
 modId="rocketnautics"
 version="${file.jarVersion}"
-displayName="Cosmonautics Parts"
+displayName="Cosmonautics: Parts & Astra Transit"
 authors="Element1M"
-credits="Original Create: Cosmonautics by webyep-art, M_W_K, and contributors"
+credits="Original Create: Cosmonautics by webyep-art, M_W_K, and contributors; planetary transit integration derived from Ad Astra: Lunar Transit (MIT) by Amta"
 description='''
-Standalone aerospace parts addon for Create Aeronautics and Sable — rocket thrusters, RCS, gyrodynes, modular engines, stage separators, solar power, jetpacks, and flight instrumentation.
+Aerospace parts and optional Ad Astra planetary transit for Create Aeronautics and Sable — rocket thrusters, RCS, gyrodynes, modular engines, stage separators, solar power, jetpacks, flight instrumentation, and whole-ship spaceflight with tiered Transit Modules.
 '''
 
 [[dependencies.rocketnautics]]
@@ -47,8 +47,22 @@ side="BOTH"
 [[dependencies.rocketnautics]]
 modId="sable"
 type="required"
-versionRange="[2.0.3,)"
+versionRange="[2.0.6,)"
 ordering="NONE"
+side="BOTH"
+
+[[dependencies.rocketnautics]]
+modId="ad_astra"
+type="optional"
+versionRange="[1.16.26,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.rocketnautics]]
+modId="aeroportals"
+type="optional"
+versionRange="[1.4.1,2)"
+ordering="AFTER"
 side="BOTH"
 
 [mc-publish]

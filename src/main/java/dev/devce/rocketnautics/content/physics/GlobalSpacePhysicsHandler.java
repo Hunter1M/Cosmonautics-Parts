@@ -49,6 +49,11 @@ public class GlobalSpacePhysicsHandler {
     private static final Map<UUID, Boolean> SUPERSONIC_SHIPS = new ConcurrentHashMap<>();
     private static final Map<UUID, Vector3d> LAST_SHIPS_VELOCITIES = new ConcurrentHashMap<>();
 
+    public static void clear() {
+        SUPERSONIC_SHIPS.clear();
+        LAST_SHIPS_VELOCITIES.clear();
+    }
+
     private static void applySonicBoom(ServerSubLevel subLevel, RigidBodyHandle handle, ServerLevel level) {
         if (!dev.devce.rocketnautics.RocketConfig.SERVER.boomEnabled.get() || !handle.isValid()) {
             SUPERSONIC_SHIPS.remove(subLevel.getUniqueId());

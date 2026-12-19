@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "rocketnautics:tier_1_transit_module",
+    "rocketnautics:tier_2_transit_module",
+    "rocketnautics:tier_3_transit_module",
+    "rocketnautics:tier_4_transit_module"
+  ]
+}

@@ -23,6 +23,8 @@ public class MFDBlockEntity extends SmartBlockEntity {
 
     private int[] externalVideoBuffer = null;
     private boolean externalVideoActive = false;
+    private int[] cabinLifeSupportState = null;
+    private int cabinSyncCooldown = 0;
 
     public MFDBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -30,6 +32,29 @@ public class MFDBlockEntity extends SmartBlockEntity {
 
     @Override
     public void addBehaviours(List<BlockEntityBehaviour> behaviours) {
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level == null || level.isClientSide) return;
+        if (!dev.devce.rocketnautics.compat.transit.TransitCompat.isLifeSupportActive()) return;
+
+        if (++cabinSyncCooldown >= 20) {
+            cabinSyncCooldown = 0;
+            var sub = dev.ryanhcode.sable.Sable.HELPER.getContaining(level, worldPosition);
+            int[] next = sub instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSub
+                    ? dev.devce.rocketnautics.compat.transit.TransitCompat.getLifeSupportMfdState(serverSub, worldPosition)
+                    : null;
+            if (!java.util.Arrays.equals(this.cabinLifeSupportState, next)) {
+                this.cabinLifeSupportState = next;
+                sendData();
+            }
+        }
+    }
+
+    public int[] getCabinLifeSupportState() {
+        return cabinLifeSupportState;
     }
 
     public MFDCanvas getCanvas() {
@@ -92,7 +117,7 @@ public class MFDBlockEntity extends SmartBlockEntity {
         this.activeCartridgeId = "";
         this.activeCartridgeProgram = null;
         if (level != null && level.isClientSide) {
-            dev.devce.rocketnautics.client.MFDAudioEngine.stop(worldPosition);
+            dev.devce.rocketnautics.client.RocketClientHooks.stopMFDAudio(worldPosition);
         }
         sendData();
         notifyUpdate();
@@ -285,6 +310,9 @@ public class MFDBlockEntity extends SmartBlockEntity {
         if (externalVideoActive && externalVideoBuffer != null) {
             tag.putIntArray("VideoBuffer", externalVideoBuffer);
         }
+        if (cabinLifeSupportState != null) {
+            tag.putIntArray("CabinLifeSupport", cabinLifeSupportState);
+        }
     }
 
     @Override
@@ -306,14 +334,19 @@ public class MFDBlockEntity extends SmartBlockEntity {
         if (tag.contains("VideoBuffer")) {
             this.externalVideoBuffer = tag.getIntArray("VideoBuffer");
         }
+        if (tag.contains("CabinLifeSupport")) {
+            this.cabinLifeSupportState = tag.getIntArray("CabinLifeSupport");
+        } else {
+            this.cabinLifeSupportState = null;
+        }
     }
 
     @Override
     public void destroy() {
         super.destroy();
         if (level != null && level.isClientSide) {
-            canvas.close();
-            dev.devce.rocketnautics.client.MFDAudioEngine.stop(worldPosition);
+            dev.devce.rocketnautics.client.RocketClientHooks.closeMFDCanvas(canvas);
+            dev.devce.rocketnautics.client.RocketClientHooks.stopMFDAudio(worldPosition);
         }
     }
 }

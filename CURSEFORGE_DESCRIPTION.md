@@ -1,8 +1,8 @@
-# Cosmonautics Parts
+# Cosmonautics: Parts & Astra Transit
 
-**Cosmonautics Parts** is a focused, standalone parts edition of **Create: Cosmonautics** built for **Minecraft 1.21.1 (NeoForge)**, **Create**, **Create Aeronautics**, and **Sable**.
+**Cosmonautics: Parts & Astra Transit** combines aerospace propulsion, power, avionics, and flight equipment for **Minecraft 1.21.1 (NeoForge)**, **Create**, **Create Aeronautics**, and **Sable** with optional whole-ship **Ad Astra** planetary transit.
 
-All space dimensions, orbital simulation, planetary rendering, lunar terrain/worldgen, hologram tables, and built-in HTTP telemetry servers have been removed so you can use every thruster, engine, gyroscope, separator, instrument, power system, and piece of flight gear directly in your normal worlds and modpacks.
+Use every thruster, engine, gyroscope, separator, instrument, power system, and piece of flight gear standalone in normal worlds — or install **Ad Astra** and **AeroPortals** to unlock full planetary spaceflight, star-map navigation, tiered Transit Modules, and realistic Ad Astra dimension physics.
 
 ---
 
@@ -28,6 +28,12 @@ All space dimensions, orbital simulation, planetary rendering, lunar terrain/wor
 * **Wearable Flight Gear:** Jetpack (6DOF flight + hover/roll controls), Copper Leg Thrusters (creative-style flight & inertial dampeners), Copper Anchor Boots, and Space Helmet.
 * **Titanium Progression & Ponder:** Overworld Titanium Ore (`minecraft:overworld` underground ore generation), Titanium / Titanium Alloy processing recipes, and interactive **Ponder** scenes for engines, RCS, and Gyrodynes.
 
+### Optional Ad Astra Planetary Transit
+* **Whole-Ship Spaceflight:** Fly assembled Create Aeronautics / Sable rockets past transit altitude to reach Earth Orbit, Moon, Mars, Venus, Mercury, and Glacio with a 5-second arrival stabilization hold.
+* **3D Star-Map Navigation & Ascent Atmosphere:** Aim and click planets in a surrounding star field, with an Overworld ascent meter, gradually darkening sky & stars, Moon horizon fix, and configurable upward speed limiting.
+* **Tier 1–4 Transit Modules:** Attachable ship modules crafted with Cosmonautics Titanium and Ad Astra progression to gate planetary destinations (configurable toggle, Earth-return safety rule, and per-planet tier overrides).
+* **Cockpit & Automation Integration:** Built-in MFD `TRANSIT` program, Sputnik / CC: Tweaked `getTransitInfo()` Lua telemetry, and Sable `dimension_physics` profiles for Ad Astra's planets and Earth Orbit.
+
 ---
 
 ## Requirements (Minecraft 1.21.1 - NeoForge)
@@ -35,13 +41,13 @@ All space dimensions, orbital simulation, planetary rendering, lunar terrain/wor
 * **NeoForge:** `21.1.1+`
 * **Create:** `6.0.11+`
 * **Create Aeronautics:** `1.0.0+`
-* **Sable:** `2.0.3+`
-* **Optional Integrations:** CC: Tweaked, JEI, Jade
+* **Sable:** `2.0.6+`
+* **Optional Integrations:** Ad Astra `1.16.26+` + AeroPortals `1.4.1+`, CC: Tweaked, JEI, Jade
 
 ---
 
 ## License & Credits
 
-* **Maintainer / Parts Edition:** Element1M
+* **Maintainer:** Element1M
 * **License:** GNU General Public License v3.0 (`GNU GPL v3`)
-* **Original Mod:** *Create: Cosmonautics* by `webyep-art`, `M_W_K`, and contributors.
+* **Original Mods:** *Create: Cosmonautics* by `webyep-art`, `M_W_K`, and contributors; planetary transit derived from *Ad Astra: Lunar Transit* (MIT) by Amta.

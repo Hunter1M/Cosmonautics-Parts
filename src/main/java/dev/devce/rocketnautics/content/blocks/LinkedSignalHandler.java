@@ -19,14 +19,13 @@ import net.minecraft.world.level.Level;
  */
 public class LinkedSignalHandler {
 
-    private static final Map<Level, Map<LinkKey, VirtualLink>> links = new HashMap<>();
-    private static long tickCounter = 0;
+    private static final Map<Level, Map<LinkKey, VirtualLink>> links = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static void setSignal(Level level, ItemStack s1, ItemStack s2, BlockPos pos, double strength) {
         if (level.isClientSide) return;
         
         LinkKey key = new LinkKey(Couple.create(Frequency.of(s1), Frequency.of(s2)), pos, true);
-        Map<LinkKey, VirtualLink> worldLinks = links.computeIfAbsent(level, k -> new HashMap<>());
+        Map<LinkKey, VirtualLink> worldLinks = links.computeIfAbsent(level, k -> new java.util.concurrent.ConcurrentHashMap<>());
         
         VirtualLink link = worldLinks.computeIfAbsent(key, k -> {
             VirtualLink newLink = new VirtualLink(level, key.couple, pos, true);
@@ -35,7 +34,7 @@ public class LinkedSignalHandler {
         });
         
         link.currentStrength = (int) Math.max(0, Math.min(15, strength));
-        link.lastUpdateTick = tickCounter;
+        link.lastUpdateTick = level.getGameTime();
         Create.REDSTONE_LINK_NETWORK_HANDLER.updateNetworkOf(level, link);
     }
 
@@ -43,7 +42,7 @@ public class LinkedSignalHandler {
         if (level.isClientSide) return 0;
         
         LinkKey key = new LinkKey(Couple.create(Frequency.of(s1), Frequency.of(s2)), pos, false);
-        Map<LinkKey, VirtualLink> worldLinks = links.computeIfAbsent(level, k -> new HashMap<>());
+        Map<LinkKey, VirtualLink> worldLinks = links.computeIfAbsent(level, k -> new java.util.concurrent.ConcurrentHashMap<>());
         
         VirtualLink link = worldLinks.computeIfAbsent(key, k -> {
             VirtualLink newLink = new VirtualLink(level, key.couple, pos, false);
@@ -51,13 +50,13 @@ public class LinkedSignalHandler {
             return newLink;
         });
         
-        link.lastUpdateTick = tickCounter;
+        link.lastUpdateTick = level.getGameTime();
         return link.receivedStrength;
     }
 
     public static void tick(Level level) {
         if (level.isClientSide) return;
-        tickCounter++;
+        long now = level.getGameTime();
         
         Map<LinkKey, VirtualLink> worldLinks = links.get(level);
         if (worldLinks == null) return;
@@ -68,15 +67,27 @@ public class LinkedSignalHandler {
             VirtualLink link = entry.getValue();
             
             // If the link hasn't been updated for 10 ticks, it's considered dead
-            if (tickCounter - link.lastUpdateTick > 10) {
+            if (now - link.lastUpdateTick > 10) {
                 Create.REDSTONE_LINK_NETWORK_HANDLER.removeFromNetwork(level, link);
                 it.remove();
             }
         }
+        if (worldLinks.isEmpty()) {
+            links.remove(level, worldLinks);
+        }
     }
 
     public static void onWorldUnload(Level level) {
-        links.remove(level);
+        Map<LinkKey, VirtualLink> worldLinks = links.remove(level);
+        if (worldLinks != null) {
+            for (VirtualLink link : worldLinks.values()) {
+                Create.REDSTONE_LINK_NETWORK_HANDLER.removeFromNetwork(level, link);
+            }
+        }
+    }
+
+    public static void clear() {
+        links.clear();
     }
 
     private record LinkKey(Couple<Frequency> couple, BlockPos pos, boolean isTransmitter) {}

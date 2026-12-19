@@ -1,0 +1,7 @@
+{
+  "dimension": "ad_astra:mercury",
+  "priority": 1100,
+  "universal_drag": 0.0005,
+  "base_gravity": [0.0, -3.7, 0.0],
+  "base_pressure": 0.0
+}

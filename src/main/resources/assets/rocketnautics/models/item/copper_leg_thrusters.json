@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "rocketnautics:item/leg_thrusters"
+    "layer0": "rocketnautics:item/copper_leg_thrusters"
   }
 }

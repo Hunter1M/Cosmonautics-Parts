@@ -2,7 +2,7 @@
   "type": "create:crushing",
   "ingredients": [
     {
-      "item": "rocketnautics:titanium_ore"
+      "tag": "c:ores/titanium"
     }
   ],
   "processing_time": 350,

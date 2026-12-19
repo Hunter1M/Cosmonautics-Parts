@@ -1,0 +1,7 @@
+{
+  "dimension": "ad_astra:venus",
+  "priority": 1100,
+  "universal_drag": 0.035,
+  "base_gravity": [0.0, -8.87, 0.0],
+  "base_pressure": 2.5
+}
