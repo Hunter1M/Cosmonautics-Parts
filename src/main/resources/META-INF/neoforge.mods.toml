@@ -13,7 +13,7 @@ displayName="Cosmonautics: Parts & Astra Transit"
 authors="Element1M"
 credits="Original Create: Cosmonautics by webyep-art, M_W_K, and contributors; planetary transit integration derived from Ad Astra: Lunar Transit (MIT) by Amta"
 description='''
-Aerospace parts and optional Ad Astra planetary transit for Create Aeronautics and Sable — rocket thrusters, RCS, gyrodynes, modular engines, stage separators, solar power, jetpacks, flight instrumentation, and whole-ship spaceflight with tiered Transit Modules.
+Aerospace parts and optional Ad Astra planetary transit for Create Aeronautics and Sable — rocket thrusters, RCS, gyrodynes, modular engines, stage separators, solar power, jetpacks, flight instrumentation, and whole-ship spaceflight with tiered Transit Drives.
 '''
 
 [[dependencies.rocketnautics]]

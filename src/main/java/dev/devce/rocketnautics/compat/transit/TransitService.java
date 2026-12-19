@@ -98,6 +98,10 @@ public final class TransitService {
       });
    }
 
+   public boolean openAdminDrive(ServerPlayer player, int tier) {
+      return this.navigation.openAdmin(player, tier);
+   }
+
    public Map<String, Object> shipTelemetry(ServerSubLevel ship) {
       Map<String, Object> data = new LinkedHashMap<>();
       ServerLevel level = ship.getLevel();

@@ -2,6 +2,7 @@ package dev.devce.rocketnautics.compat.transit.client;
 
 import dev.devce.rocketnautics.compat.transit.AscentPayload;
 import dev.devce.rocketnautics.compat.transit.NavigationTargets;
+import java.util.Locale;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -71,60 +72,230 @@ public final class AscentHud {
          int height = g.guiHeight();
          int width = g.guiWidth();
          if (height >= 160 && width >= 130) {
-            int length = Math.max(32, Math.min(112, height / 2 - 65));
-            int x = Math.clamp((long)(8 + X_OFFSET.get()), 2, width - 110);
-            int bottom = Math.clamp((long)(height - 55 + Y_OFFSET.get()), length + 24, height - 24);
+            int length = Math.max(40, Math.min(112, height / 2 - 65));
+            int x = Math.clamp((long)(10 + X_OFFSET.get()), 2, width - 118);
+            int bottom = Math.clamp((long)(height - 55 + Y_OFFSET.get()), length + 26, height - 26);
             int top = bottom - length;
+            boolean inOrbit = NavigationTargets.isOrbit(p.dimension());
             boolean toMoon = p.dimension().equals(Level.OVERWORLD.location());
             NavigationTargets.Body origin = NavigationTargets.body(p.dimension());
-            double progress = p.progress();
+            double progress = Math.clamp(p.progress(), 0.0, 1.0);
             int marker = bottom - (int)Math.round((double)length * progress);
-            int accent = toMoon ? 0xFFB7ACFF : 0xFF74DAC5;
-            g.fill(x, top - 3, x + 19, bottom + 4, 0xB00A141F);
-            g.fill(x, top - 3, x + 1, bottom + 4, 0xFF71849C);
-            g.fill(x + 18, top - 3, x + 19, bottom + 4, 0xFF71849C);
-            g.fill(x + 1, top - 3, x + 18, top - 2, 0xFF71849C);
-            g.fill(x + 1, bottom + 3, x + 18, bottom + 4, 0xFF71849C);
-            g.fill(x + 7, top, x + 12, bottom + 1, 0xFF222D37);
-            g.fillGradient(x + 7, marker, x + 12, bottom + 1, accent, 0xFF405A79);
+            int accent = progress >= 0.85 ? 0xFFFFD35B : (toMoon ? 0xFF7EC8FF : 0xFF74DAC5);
+            int accentDeep = progress >= 0.85 ? 0xFF8A6520 : (toMoon ? 0xFF2B4E7A : 0xFF285C5A);
 
-            for (int i = 0; i <= 4; i++) {
-               int y = bottom - i * length / 4;
-               g.fill(x + 2, y, x + 5, y + 1, 0xFF92A1B7);
-               g.fill(x + 14, y, x + 17, y + 1, 0xFF92A1B7);
+            // Chamfered aerospace instrument bezel
+            int left = x;
+            int right = x + 21;
+            int frameTop = top - 4;
+            int frameBottom = bottom + 5;
+            g.fill(left + 1, frameTop, right - 1, frameBottom, 0xCC070D17);
+            g.fill(left, frameTop + 1, right, frameBottom - 1, 0xCC070D17);
+
+            // Outer metallic trim (chamfered corners)
+            int border = 0xFF4F647E;
+            int highlight = 0xFF8BA4C4;
+            g.fill(left + 1, frameTop, right - 1, frameTop + 1, highlight);
+            g.fill(left + 1, frameBottom - 1, right - 1, frameBottom, border);
+            g.fill(left, frameTop + 1, left + 1, frameBottom - 1, border);
+            g.fill(right - 1, frameTop + 1, right, frameBottom - 1, border);
+            // Inner dark recess
+            g.fill(left + 1, frameTop + 1, right - 1, frameTop + 2, 0xFF1A2535);
+            g.fill(left + 1, frameBottom - 2, right - 1, frameBottom - 1, 0xFF1A2535);
+
+            // Central recessed altitude track
+            int trackLeft = x + 8;
+            int trackRight = x + 13;
+            g.fill(trackLeft - 1, top - 1, trackRight + 1, bottom + 2, 0xFF131C28);
+            g.fill(trackLeft, top, trackRight, bottom + 1, 0xFF1C2938);
+
+            // Glowing progress fill with bright leading edge
+            if (marker < bottom + 1) {
+               g.fillGradient(trackLeft, marker, trackRight, bottom + 1, accent, accentDeep);
+               g.fill(trackLeft, marker, trackRight, Math.min(bottom + 1, marker + 2), 0xFFEAF6FF);
             }
 
-            g.fill(x + 8, marker - 5, x + 11, marker + 6, 0xFF11181D);
-            g.fill(x + 4, marker - 1, x + 15, marker + 2, 0xFF11181D);
-            g.fill(x + 9, marker - 4, x + 10, marker + 5, 0xFFF4F9FF);
-            g.fill(x + 5, marker, x + 14, marker + 1, 0xFFF4F9FF);
-            g.fill(x + 8, marker - 1, x + 11, marker + 2, accent);
-            planet(g, x + 9, top - 13, toMoon ? NavigationTargets.BODIES.get(1) : NavigationTargets.BODIES.get(0));
-            planet(g, x + 9, bottom + 14, origin != null ? origin : NavigationTargets.BODIES.get(0));
-            int textX = x + 25;
-            Component header = NavigationClient.enabled()
-               ? Component.translatable("hud.rocketnautics.navigation")
-               : (origin != null && !NavigationTargets.isOrbit(p.dimension())
-                  ? Component.literal(origin.name().toUpperCase(java.util.Locale.ROOT) + " ORBIT")
-                  : Component.translatable(toMoon ? "hud.rocketnautics.moon" : "hud.rocketnautics.overworld"));
-            g.drawString(
-               mc.font,
-               header,
-               textX,
-               top - 17,
-               0xFFE3EAF7
-            );
-            g.drawString(
-               mc.font,
-               Component.translatable("hud.rocketnautics.remaining", (int)Math.ceil(Math.max(0.0, p.triggerY() - p.altitude()))),
-               textX,
-               top - 6,
-               0xFF9AAAD4
-            );
-            g.drawString(mc.font, Math.min(100, (int)Math.floor(progress * 100.0)) + "%", textX, Math.clamp((long)(marker - 4), top + 10, bottom - 6), accent);
-            g.drawString(mc.font, "Y " + (int)Math.floor(p.altitude()) + " / " + (int)Math.ceil(p.triggerY()), textX, bottom + 10, 0xFFC3D0E3);
+            // Major & minor graduation ticks (8 subdivisions)
+            for (int i = 0; i <= 8; i++) {
+               int y = bottom - i * length / 8;
+               boolean major = (i % 2) == 0;
+               boolean passed = y >= marker;
+               int tickColor = passed ? (major ? accent : 0xFF6B84A3) : (major ? 0xFF7B90AC : 0xFF3E4E63);
+               int tickLen = major ? 4 : 2;
+               g.fill(left + 2, y, left + 2 + tickLen, y + 1, tickColor);
+               g.fill(right - 2 - tickLen, y, right - 2, y + 1, tickColor);
+            }
+
+            // Pixel-art spacecraft marker pointing upward
+            boolean climbing = mc.player.getRootVehicle().getDeltaMovement().y > 0.08;
+            drawRocketMarker(g, x + 10, marker, accent, climbing);
+
+            // Top icon: orbital beacon ring (ascending to orbit) or target cube
+            if (!inOrbit) {
+               drawOrbitIcon(g, x + 10, top - 14, progress >= 0.85 ? 0xFFFFD35B : 0xFF9AC8FF);
+            } else {
+               drawMiniCubePlanet(g, x + 10, top - 14, origin != null ? origin : NavigationTargets.BODIES.get(0));
+            }
+
+            // Bottom icon: crisp isometric mini-cube of the origin planet
+            drawMiniCubePlanet(g, x + 10, bottom + 15, origin != null ? origin : NavigationTargets.BODIES.get(0));
+
+            int textX = right + 6;
+            Component header;
+            if (!inOrbit && origin != null) {
+               header = Component.literal(origin.name().toUpperCase(Locale.ROOT) + " ORBIT");
+            } else if (NavigationClient.enabled()) {
+               header = Component.translatable("hud.rocketnautics.navigation");
+            } else {
+               header = Component.translatable(toMoon ? "hud.rocketnautics.moon" : "hud.rocketnautics.overworld");
+            }
+            g.drawString(mc.font, header, textX, top - 18, 0xFFEAF2FF);
+
+            int remaining = (int)Math.ceil(Math.max(0.0, p.triggerY() - p.altitude()));
+            String remKey = !inOrbit ? "hud.rocketnautics.remaining_orbit" : "hud.rocketnautics.remaining";
+            g.drawString(mc.font, Component.translatable(remKey, remaining), textX, top - 7, 0xFF92A8CE);
+
+            int pctY = Math.clamp((long)(marker - 4), top + 8, bottom - 7);
+            // Small pointer chevron connecting gauge to percentage readout
+            g.fill(right + 1, marker, right + 4, marker + 1, accent);
+            g.drawString(mc.font, Math.min(100, (int)Math.floor(progress * 100.0)) + "%", textX, pctY, accent);
+
+            g.drawString(mc.font, "Y " + (int)Math.floor(p.altitude()) + " / " + (int)Math.ceil(p.triggerY()), textX, bottom + 11, 0xFFC3D0E3);
          }
       }
+   }
+
+   private static void drawRocketMarker(GuiGraphics g, int cx, int cy, int accent, boolean climbing) {
+      int outline = 0xFF0A1018;
+      int body = 0xFFEBF3FF;
+      int bodyShade = 0xFFB8C7DC;
+      int fin = accent;
+
+      // Dark silhouette outline for readability over the track
+      g.fill(cx - 1, cy - 6, cx + 2, cy + 5, outline);
+      g.fill(cx - 2, cy - 4, cx + 3, cy + 4, outline);
+      g.fill(cx - 4, cy + 1, cx + 5, cy + 5, outline);
+
+      // Nose cone
+      g.fill(cx, cy - 5, cx + 1, cy - 4, body);
+      g.fill(cx - 1, cy - 4, cx + 2, cy - 3, body);
+
+      // Fuselage + right-side shading
+      g.fill(cx - 1, cy - 3, cx + 1, cy + 4, body);
+      g.fill(cx + 1, cy - 3, cx + 2, cy + 4, bodyShade);
+
+      // Cockpit porthole
+      g.fill(cx, cy - 2, cx + 1, cy - 1, accent);
+
+      // Swept side fins
+      g.fill(cx - 3, cy + 2, cx - 1, cy + 4, fin);
+      g.fill(cx + 2, cy + 2, cx + 4, cy + 4, fin);
+      g.fill(cx - 2, cy + 1, cx - 1, cy + 2, fin);
+      g.fill(cx + 2, cy + 1, cx + 3, cy + 2, fin);
+
+      // Subtle animated engine plume when ascending
+      if (climbing) {
+         boolean pulse = ((Util.getMillis() / 90L) & 1L) == 0L;
+         g.fill(cx, cy + 5, cx + 1, cy + (pulse ? 7 : 6), 0xFFFFD35B);
+         if (pulse) {
+            g.fill(cx, cy + 7, cx + 1, cy + 8, 0xFFFF7A3B);
+         }
+      }
+   }
+
+   private static void drawOrbitIcon(GuiGraphics g, int cx, int cy, int ringColor) {
+      int dimRing = (ringColor & 0x00FFFFFF) | 0x78000000;
+      // Tilted pixel-art orbital ellipse
+      int[][] pts = new int[][]{
+         {-6, 1}, {-5, 0}, {-4, -1}, {-2, -2}, {0, -2}, {2, -2}, {4, -1}, {5, -1}, {6, 0},
+         {5, 1}, {4, 2}, {2, 3}, {0, 3}, {-2, 3}, {-4, 2}, {-5, 2}
+      };
+      for (int i = 0; i < pts.length; i++) {
+         int px = cx + pts[i][0];
+         int py = cy + pts[i][1];
+         g.fill(px, py, px + 1, py + 1, i < 8 ? dimRing : ringColor);
+      }
+
+      // Subtle central star / waypoint diamond
+      g.fill(cx, cy - 1, cx + 1, cy + 2, 0xFFDCEBFF);
+      g.fill(cx - 1, cy, cx + 2, cy + 1, 0xFFDCEBFF);
+      g.fill(cx, cy, cx + 1, cy + 1, 0xFFFFFFFF);
+
+      // Orbiting satellite dot stepping around the ellipse
+      int step = (int)((Util.getMillis() / 160L) % pts.length);
+      int sx = cx + pts[step][0];
+      int sy = cy + pts[step][1];
+      g.fill(sx - 1, sy - 1, sx + 2, sy + 2, 0x66FFD35B);
+      g.fill(sx, sy, sx + 1, sy + 1, 0xFFFFF4C2);
+   }
+
+   private static void drawMiniCubePlanet(GuiGraphics g, int cx, int cy, NavigationTargets.Body body) {
+      boolean earth = body.id().equals("earth");
+      boolean moon = body.id().equals("moon");
+      boolean glacio = body.id().equals("glacio");
+      int base = body.color();
+      int topColor = earth ? 0xFF63A8E0 : shadeArgb(base, 1.16);
+      int leftColor = earth ? 0xFF4C8DC4 : shadeArgb(base, 0.94);
+      int rightColor = earth ? 0xFF366A99 : shadeArgb(base, 0.68);
+      int outline = 0xFF0A1018;
+
+      // Crisp 11x12 isometric pixel-art Minecraft cube
+      // Dark outline border
+      for (int row = -6; row <= 6; row++) {
+         int halfW = Math.abs(row) <= 2 ? 6 : 6 - (Math.abs(row) - 2);
+         if (halfW > 0) {
+            g.fill(cx - halfW, cy + row, cx + halfW + 1, cy + row + 1, outline);
+         }
+      }
+
+      // Top diamond face (rows -5 to -1)
+      for (int dy = -5; dy <= -1; dy++) {
+         int halfW = 4 - Math.abs(dy + 3);
+         for (int dx = -halfW; dx <= halfW; dx++) {
+            int c = topColor;
+            if (earth && ((dx == 0 && dy == -3) || (dx == 1 && dy == -3))) {
+               c = 0xFFD7E3EC; // Polar ice cap
+            } else if (earth && (dx <= -2 && dy >= -3)) {
+               c = 0xFF74AF68; // Green continent
+            } else if (moon && ((dx == -1 && dy == -3) || (dx == 2 && dy == -2))) {
+               c = shadeArgb(base, 0.78);
+            } else if (glacio && (dy <= -3)) {
+               c = 0xFFE3F2FF;
+            }
+            g.fill(cx + dx, cy + dy, cx + dx + 1, cy + dy + 1, c);
+         }
+      }
+
+      // Left lit face (dx: -5..-1) and Right shaded face (dx: 0..5)
+      for (int dx = -5; dx <= 5; dx++) {
+         int colTop = dx < 0 ? -2 + (dx + 5) / 2 : -2 + (5 - dx) / 2;
+         int colBot = dx < 0 ? 2 + (dx + 5) / 2 : 2 + (5 - dx) / 2;
+         for (int dy = colTop; dy <= colBot; dy++) {
+            boolean right = dx >= 0;
+            int c = right ? rightColor : leftColor;
+            if (earth) {
+               if (!right && ((dx >= -4 && dx <= -2 && dy >= 0 && dy <= 2) || (dx == -1 && dy == 1))) {
+                  c = 0xFF6BA660;
+               } else if (right && ((dx >= 1 && dx <= 3 && dy >= 0 && dy <= 2))) {
+                  c = 0xFF4F8248;
+               }
+            } else if (moon) {
+               if ((!right && dx == -3 && dy == 1) || (right && dx == 2 && dy == 2)) {
+                  c = shadeArgb(base, right ? 0.50 : 0.70);
+               }
+            } else if (glacio && dy == colTop) {
+               c = right ? 0xFFB8D4EB : 0xFFD9ECFF;
+            }
+            g.fill(cx + dx, cy + dy, cx + dx + 1, cy + dy + 1, c);
+         }
+      }
+   }
+
+   private static int shadeArgb(int rgb, double factor) {
+      int r = Math.clamp((int)Math.round((double)((rgb >> 16) & 0xFF) * factor), 0, 255);
+      int g = Math.clamp((int)Math.round((double)((rgb >> 8) & 0xFF) * factor), 0, 255);
+      int b = Math.clamp((int)Math.round((double)(rgb & 0xFF) * factor), 0, 255);
+      return 0xFF000000 | (r << 16) | (g << 8) | b;
    }
 
    public static AscentPayload current() {
@@ -158,41 +329,6 @@ public final class AscentHud {
          Vec3 v = root.getDeltaMovement();
          if (v.y > p.ascentSpeed() / 20.0 && p.altitude() + v.y >= p.slowdownY()) {
             root.setDeltaMovement(v.x, p.ascentSpeed() / 20.0, v.z);
-         }
-      }
-   }
-
-   private static void planet(GuiGraphics g, int cx, int cy, NavigationTargets.Body body) {
-      boolean earth = body.id().equals("earth");
-      boolean moon = body.id().equals("moon");
-      int base = 0xFF000000 | body.color();
-      int shaded = 0xFF000000
-         | ((int)(((body.color() >> 16) & 0xFF) * 0.72) << 16)
-         | ((int)(((body.color() >> 8) & 0xFF) * 0.72) << 8)
-         | (int)((body.color() & 0xFF) * 0.72);
-      int highlight = 0xFF000000
-         | (Math.min(255, (int)(((body.color() >> 16) & 0xFF) * 1.25)) << 16)
-         | (Math.min(255, (int)(((body.color() >> 8) & 0xFF) * 1.25)) << 8)
-         | Math.min(255, (int)((body.color() & 0xFF) * 1.25));
-
-      for (int dy = -5; dy <= 5; dy++) {
-         for (int dx = -5; dx <= 5; dx++) {
-            if (dx * dx + dy * dy <= 29) {
-               int color;
-               if (moon) {
-                  color = dx >= -1 && (dx <= 1 || dy >= 0) ? 0xFFCCD3E1 : 0xFF80899E;
-               } else if (earth) {
-                  color = (dx != -2 || dy >= 2) && (dx < 0 || dx > 2 || dy < 0) && (dy != -3 || dx <= 0) ? 0xFF5690CC : 0xFF74C79B;
-               } else {
-                  color = dx >= -1 && (dx <= 1 || dy >= 0) ? base : shaded;
-               }
-
-               if (dx == -4 && dy == 0) {
-                  color = moon ? 0xFFEEF1FA : (earth ? 0xFFB1E3F5 : highlight);
-               }
-
-               g.fill(cx + dx, cy + dy, cx + dx + 1, cy + dy + 1, color);
-            }
          }
       }
    }

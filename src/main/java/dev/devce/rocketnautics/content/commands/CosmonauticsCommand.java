@@ -2,6 +2,7 @@ package dev.devce.rocketnautics.content.commands;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -138,6 +139,14 @@ public final class CosmonauticsCommand {
                     ctx.getSource().sendSuccess(() -> Component.literal("§6[Cosmonautics] §aJetpack " + (active ? "§eENABLED" : "§7DISABLED") + "§a."), true);
                     return 1;
                 })
+            )
+
+            // 3. /cosmo drive [tier 0-4]
+            .then(Commands.literal("drive")
+                .executes(ctx -> executeAdminDrive(ctx.getSource(), 4))
+                .then(Commands.argument("tier", IntegerArgumentType.integer(0, 4))
+                    .suggests((context, builder) -> SharedSuggestionProvider.suggest(List.of("0", "1", "2", "3", "4"), builder))
+                    .executes(ctx -> executeAdminDrive(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "tier"))))
             )
 
             // 8. /cosmo ship <copy | paste | save | load | list | delete>
@@ -321,6 +330,20 @@ public final class CosmonauticsCommand {
         newShip.updateLastPose();
 
         source.sendSuccess(() -> Component.literal("§6[Cosmonautics] §aShip successfully spawned into world."), true);
+        return 1;
+    }
+
+    private static int executeAdminDrive(CommandSourceStack source, int tier) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        if (!dev.devce.rocketnautics.compat.transit.TransitCompat.isActive()) {
+            source.sendFailure(Component.literal("§c[Cosmonautics] Astra Transit is inactive (requires Ad Astra + AeroPortals)."));
+            return 0;
+        }
+        if (!dev.devce.rocketnautics.compat.transit.TransitCompat.openAdminDrive(player, tier)) {
+            source.sendFailure(Component.literal("§c[Cosmonautics] Celestial Navigation is unavailable for your client."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("§6[Cosmonautics] §aOpened Celestial Navigation (simulated §eTier " + tier + " Transit Drive§a)."), false);
         return 1;
     }
 

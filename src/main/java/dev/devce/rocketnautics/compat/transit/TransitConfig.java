@@ -164,11 +164,11 @@ public final class TransitConfig {
       b.pop();
       b.push("tier_gating");
       TIER_GATING = b.comment(
-            "Require a tiered Transit Module block attached to a Sable / Create Aeronautics ship to unlock planetary destinations (matching Ad Astra rocket tiers)."
+            "Require a tiered Transit Drive block attached to a Sable / Create Aeronautics ship to unlock planetary destinations (matching Ad Astra rocket tiers)."
          )
          .define("enabled", true);
       TIER_ALLOW_EARTH_RETURN = b.comment(
-            "When tier gating is enabled, always allow returning to Earth (Overworld) even without a Transit Module so travelers cannot be stranded."
+            "When tier gating is enabled, always allow returning to Earth (Overworld) even without a Transit Drive so travelers cannot be stranded."
          )
          .define("allow_return_to_earth", true);
       TIER_NON_SHIP_MAX = b.comment(
@@ -176,13 +176,13 @@ public final class TransitConfig {
          )
          .defineInRange("non_ship_max_tier", 0, 0, 4);
       b.push("planet_tiers");
-      TIER_EARTH = b.comment("Required Transit Module tier to travel to Earth (Overworld).").defineInRange("earth", 1, 0, 4);
-      TIER_EARTH_ORBIT = b.comment("Required Transit Module tier to travel to Earth Orbit (0 = ungated; local planet-to-orbit ascent is always ungated).").defineInRange("earth_orbit", 0, 0, 4);
-      TIER_MOON = b.comment("Required Transit Module tier to travel to the Moon.").defineInRange("moon", 1, 0, 4);
-      TIER_MARS = b.comment("Required Transit Module tier to travel to Mars.").defineInRange("mars", 2, 0, 4);
-      TIER_VENUS = b.comment("Required Transit Module tier to travel to Venus.").defineInRange("venus", 3, 0, 4);
-      TIER_MERCURY = b.comment("Required Transit Module tier to travel to Mercury.").defineInRange("mercury", 3, 0, 4);
-      TIER_GLACIO = b.comment("Required Transit Module tier to travel to Glacio.").defineInRange("glacio", 4, 0, 4);
+      TIER_EARTH = b.comment("Required Transit Drive tier to travel to Earth (Overworld).").defineInRange("earth", 1, 0, 4);
+      TIER_EARTH_ORBIT = b.comment("Required Transit Drive tier to travel to Earth Orbit (0 = ungated; local planet-to-orbit ascent is always ungated).").defineInRange("earth_orbit", 0, 0, 4);
+      TIER_MOON = b.comment("Required Transit Drive tier to travel to the Moon.").defineInRange("moon", 1, 0, 4);
+      TIER_MARS = b.comment("Required Transit Drive tier to travel to Mars.").defineInRange("mars", 2, 0, 4);
+      TIER_VENUS = b.comment("Required Transit Drive tier to travel to Venus.").defineInRange("venus", 3, 0, 4);
+      TIER_MERCURY = b.comment("Required Transit Drive tier to travel to Mercury.").defineInRange("mercury", 3, 0, 4);
+      TIER_GLACIO = b.comment("Required Transit Drive tier to travel to Glacio.").defineInRange("glacio", 4, 0, 4);
       b.pop();
       b.pop();
       SPEC = b.build();

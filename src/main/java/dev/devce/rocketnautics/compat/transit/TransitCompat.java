@@ -41,6 +41,10 @@ public final class TransitCompat {
       return service != null;
    }
 
+   public static boolean openAdminDrive(net.minecraft.server.level.ServerPlayer player, int tier) {
+      return service != null && player != null && service.openAdminDrive(player, tier);
+   }
+
    public static boolean isLifeSupportActive() {
       return lifeSupportActive;
    }

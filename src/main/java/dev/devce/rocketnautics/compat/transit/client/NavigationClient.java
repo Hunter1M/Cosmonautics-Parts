@@ -1,10 +1,12 @@
 package dev.devce.rocketnautics.compat.transit.client;
 
 import dev.devce.rocketnautics.compat.transit.NavigationPackets;
+import dev.devce.rocketnautics.registry.RocketSounds;
 import net.minecraft.Util;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
@@ -78,6 +80,8 @@ public final class NavigationClient {
          } else {
             s.failure(result.message());
          }
+      } else if (!result.success()) {
+         mc.getSoundManager().play(SimpleSoundInstance.forUI(RocketSounds.CANNOT_DO_THAT.get(), 1.0F, 0.85F));
       }
 
       if (result.success()) {

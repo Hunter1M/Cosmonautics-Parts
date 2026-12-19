@@ -36,5 +36,25 @@
       "rocketnautics:shell_explosion1",
       "rocketnautics:shell_explosion2"
     ]
+  },
+  "drive_active": {
+    "category": "master",
+    "subtitle": "subtitles.rocketnautics.drive_active",
+    "sounds": [
+      {
+        "name": "rocketnautics:drive_active",
+        "stream": false
+      }
+    ]
+  },
+  "you_cannot_do_that": {
+    "category": "master",
+    "subtitle": "subtitles.rocketnautics.you_cannot_do_that",
+    "sounds": [
+      {
+        "name": "rocketnautics:you_cannot_do_that",
+        "stream": false
+      }
+    ]
   }
 }

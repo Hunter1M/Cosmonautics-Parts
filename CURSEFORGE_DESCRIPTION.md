@@ -2,7 +2,7 @@
 
 **Cosmonautics: Parts & Astra Transit** combines aerospace propulsion, power, avionics, and flight equipment for **Minecraft 1.21.1 (NeoForge)**, **Create**, **Create Aeronautics**, and **Sable** with optional whole-ship **Ad Astra** planetary transit.
 
-Use every thruster, engine, gyroscope, separator, instrument, power system, and piece of flight gear standalone in normal worlds — or install **Ad Astra** and **AeroPortals** to unlock full planetary spaceflight, star-map navigation, tiered Transit Modules, and realistic Ad Astra dimension physics.
+Use every thruster, engine, gyroscope, separator, instrument, power system, and piece of flight gear standalone in normal worlds — or install **Ad Astra** and **AeroPortals** to unlock full planetary spaceflight, star-map navigation, tiered Transit Drives, and realistic Ad Astra dimension physics.
 
 ---
 
@@ -31,7 +31,7 @@ Use every thruster, engine, gyroscope, separator, instrument, power system, and 
 ### Optional Ad Astra Planetary Transit
 * **Whole-Ship Spaceflight:** Fly assembled Create Aeronautics / Sable rockets past transit altitude to reach Earth Orbit, Moon, Mars, Venus, Mercury, and Glacio with a 5-second arrival stabilization hold.
 * **3D Star-Map Navigation & Ascent Atmosphere:** Aim and click planets in a surrounding star field, with an Overworld ascent meter, gradually darkening sky & stars, Moon horizon fix, and configurable upward speed limiting.
-* **Tier 1–4 Transit Modules:** Attachable ship modules crafted with Cosmonautics Titanium and Ad Astra progression to gate planetary destinations (configurable toggle, Earth-return safety rule, and per-planet tier overrides).
+* **Tier 1–4 Transit Drives:** Attachable ship modules crafted with Cosmonautics Titanium and Ad Astra progression to gate planetary destinations (configurable toggle, Earth-return safety rule, and per-planet tier overrides).
 * **Cockpit & Automation Integration:** Built-in MFD `TRANSIT` program, Sputnik / CC: Tweaked `getTransitInfo()` Lua telemetry, and Sable `dimension_physics` profiles for Ad Astra's planets and Earth Orbit.
 
 ---

@@ -23,6 +23,12 @@ public class RocketSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> TANK_EXPLOSION = SOUNDS.register("tank_explosion",
             () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "tank_explosion")));
 
+    public static final DeferredHolder<SoundEvent, SoundEvent> DRIVE_ACTIVE = SOUNDS.register("drive_active",
+            () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "drive_active")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> CANNOT_DO_THAT = SOUNDS.register("you_cannot_do_that",
+            () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "you_cannot_do_that")));
+
     public static void register(IEventBus eventBus) {
         SOUNDS.register(eventBus);
     }

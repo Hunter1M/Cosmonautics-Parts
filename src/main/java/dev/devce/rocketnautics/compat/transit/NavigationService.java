@@ -89,16 +89,20 @@ final class NavigationService {
       }
    }
 
-   private List<ResourceLocation> targets(ServerPlayer p) {
+   private List<ResourceLocation> targets(ServerPlayer p, int tierOverride) {
       ArrayList<ResourceLocation> result = new ArrayList<>();
+      ResourceLocation source = p.level().dimension().location();
 
       for (NavigationTargets.Body body : NavigationTargets.BODIES) {
          for (boolean orbit : List.of(false, true)) {
             if (!orbit || body.hasOrbitChoice()) {
                ResourceLocation id = body.destination(orbit);
-               if (!id.equals(p.level().dimension().location())
+               boolean allowed = tierOverride >= 0
+                  ? TransitTiers.canTravelTo(source, id, tierOverride)
+                  : TransitTiers.canPlayerTravel(p, this.ships, id);
+               if (!id.equals(source)
                   && p.server.getLevel(NavigationTargets.key(id)) != null
-                  && TransitTiers.canPlayerTravel(p, this.ships, id)) {
+                  && allowed) {
                   result.add(id);
                }
             }
@@ -137,22 +141,24 @@ final class NavigationService {
                current = null;
             }
 
-            if (current != null && (!ready || !this.matches(p, current) || current.expires < (long)server.getTickCount())) {
+            if (current != null && ((!ready && !current.adminBypass()) || !this.matches(p, current) || current.expires < (long)server.getTickCount())) {
                this.sessions.remove(p.getUUID());
                this.shipMenuLeases.remove(p.getUUID());
                this.ships.releaseNavigation(p.getUUID());
                if (!this.matches(p, current)) {
                   this.offered.remove(p.getUUID());
                }
+               current = null;
             }
 
-            if (!ready) {
+            boolean admin = current != null && current.adminBypass();
+            if (!ready && !admin) {
                this.offered.remove(p.getUUID());
                this.timedOutMenus.remove(p.getUUID());
                if (current != null || server.getTickCount() % 20 == 0) {
                   this.send(p, false, false);
                }
-            } else if (!TransitConfig.ORBITAL_STAGING.get() && !this.timedOutMenus.contains(p.getUUID()) && this.offered.add(p.getUUID())) {
+            } else if (!admin && !TransitConfig.ORBITAL_STAGING.get() && !this.timedOutMenus.contains(p.getUUID()) && this.offered.add(p.getUUID())) {
                this.open(p);
             } else if (server.getTickCount() % 20 == 0) {
                this.send(p, true, false);
@@ -166,10 +172,23 @@ final class NavigationService {
    }
 
    private void open(ServerPlayer p) {
+      this.openSession(p, -1);
+   }
+
+   boolean openAdmin(ServerPlayer p, int tier) {
+      if (!this.supported(p)) {
+         return false;
+      }
+      int clamped = Math.clamp(tier, 0, TransitTiers.MAX_TIER);
+      this.openSession(p, clamped);
+      return true;
+   }
+
+   private void openSession(ServerPlayer p, int tierOverride) {
       this.reset(p);
       this.offered.add(p.getUUID());
       NavigationService.Session session = new NavigationService.Session(
-         UUID.randomUUID(), p.level().dimension().location(), this.ships.navigationVehicle(p), (long)(p.server.getTickCount() + 2400)
+         UUID.randomUUID(), p.level().dimension().location(), this.ships.navigationVehicle(p), (long)(p.server.getTickCount() + 2400), tierOverride
       );
       this.sessions.put(p.getUUID(), session);
       if (p.connection.hasChannel(NavigationPackets.Activity.TYPE) && this.ships.usesShipPhysics(p)) {
@@ -188,9 +207,11 @@ final class NavigationService {
             this.sessions.remove(p.getUUID());
             this.shipMenuLeases.remove(p.getUUID());
             this.ships.releaseNavigation(p.getUUID());
-         } else if (this.activityRequests.getOrDefault(p.getUUID(), Long.MIN_VALUE) <= now && this.matches(p, session) && this.ready(p)) {
+         } else if (this.activityRequests.getOrDefault(p.getUUID(), Long.MIN_VALUE) <= now
+            && this.matches(p, session)
+            && (session.adminBypass() || this.ready(p))) {
             this.activityRequests.put(p.getUUID(), now + 5L);
-            this.sessions.put(p.getUUID(), new NavigationService.Session(session.token, session.source, session.vehicle, now + 2400L));
+            this.sessions.put(p.getUUID(), new NavigationService.Session(session.token, session.source, session.vehicle, now + 2400L, session.tierOverride));
             if (this.ships.usesShipPhysics(p)) {
                this.shipMenuLeases.put(p.getUUID(), now + 60L);
                this.ships.holdNavigation(p, session.token, now + 60L);
@@ -203,6 +224,7 @@ final class NavigationService {
       if (p.connection.hasChannel(NavigationPackets.View.TYPE)) {
          NavigationService.Session s = this.sessions.get(p.getUUID());
          boolean viewReady = ready && (s != null || TransitConfig.ORBITAL_STAGING.get());
+         int tierOverride = s == null ? -1 : s.tierOverride;
          p.connection
             .send(
                new NavigationPackets.View(
@@ -213,7 +235,7 @@ final class NavigationService {
                   this.supported(p) && TransitConfig.ENABLED.get(),
                   viewReady,
                   open,
-                  viewReady ? this.targets(p) : List.of()
+                  viewReady ? this.targets(p, tierOverride) : List.of()
                )
             );
       }
@@ -240,26 +262,30 @@ final class NavigationService {
          } else if (this.requests.getOrDefault(p.getUUID(), Long.MIN_VALUE) <= now) {
             this.requests.put(p.getUUID(), now + 10L);
             NavigationService.Session s = this.sessions.get(p.getUUID());
-            if (s == null || !s.token.equals(packet.token()) || s.expires < now || !this.matches(p, s) || !this.ready(p)) {
+            if (s == null || !s.token.equals(packet.token()) || s.expires < now || !this.matches(p, s) || (!s.adminBypass() && !this.ready(p))) {
                this.result(p, false, "Navigation expired. Return to transit height and use your navigation key.");
-            } else if (!this.targets(p).contains(packet.destination())) {
+            } else if (!this.targets(p, s.tierOverride).contains(packet.destination())) {
                if (packet.destination().equals(p.level().dimension().location())) {
-                  this.result(p, false, "You are already in that dimension.");
+                  this.result(p, false, "Vessel is already at these coordinates.");
                } else if (NavigationTargets.selectable(packet.destination())
                   && p.server.getLevel(NavigationTargets.key(packet.destination())) != null
-                  && !TransitTiers.canPlayerTravel(p, this.ships, packet.destination())) {
+                  && !(s.adminBypass()
+                     ? TransitTiers.canTravelTo(p.level().dimension().location(), packet.destination(), s.tierOverride)
+                     : TransitTiers.canPlayerTravel(p, this.ships, packet.destination()))) {
                   int required = TransitTiers.requiredTier(packet.destination());
-                  String message = this.ships.usesShipPhysics(p)
-                     ? "Requires a Tier " + required + " Transit Module attached to your ship."
-                     : "Attach a Tier " + required + " Transit Module to a ship to travel there.";
+                  String message = s.adminBypass()
+                     ? "Requires a Tier " + required + " Transit Drive (simulated: Tier " + s.tierOverride + ")."
+                     : (this.ships.usesShipPhysics(p)
+                        ? "Requires a Tier " + required + " Transit Drive attached to your ship."
+                        : "Attach a Tier " + required + " Transit Drive to a ship to travel there.");
                   this.result(p, false, message);
                } else {
-                  this.result(p, false, "That destination is unavailable.");
+                  this.result(p, false, "Course unavailable from current coordinates.");
                }
             } else {
                ServerLevel destination = p.server.getLevel(NavigationTargets.key(packet.destination()));
                if (destination == null) {
-                  this.result(p, false, "That dimension is unavailable.");
+                  this.result(p, false, "Course unavailable from current coordinates.");
                } else {
                   TransitService.Route route = new TransitService.Route(
                      destination, this.transit.navigationThreshold(p.serverLevel()), this.transit.navigationArrival(destination)
@@ -318,6 +344,9 @@ final class NavigationService {
       this.navigationConnections.clear();
    }
 
-   private static record Session(UUID token, ResourceLocation source, UUID vehicle, long expires) {
+   private static record Session(UUID token, ResourceLocation source, UUID vehicle, long expires, int tierOverride) {
+      boolean adminBypass() {
+         return this.tierOverride >= 0;
+      }
    }
 }

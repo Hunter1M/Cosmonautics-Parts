@@ -4,7 +4,7 @@
 
 # Cosmonautics: Parts & Astra Transit
 
-**Cosmonautics: Parts & Astra Transit** combines aerospace propulsion, power, avionics, and flight equipment for **Create Aeronautics** and **Sable** with optional whole-ship **Ad Astra** planetary transit. All parts work cleanly standalone in normal dimensions, and when **Ad Astra** and **AeroPortals** are installed, your assembled rockets can ascend into space, open the 3D star-map selector, and fly to Earth Orbit, Moon, Mars, Venus, Mercury, and Glacio using tiered Transit Modules.
+**Cosmonautics: Parts & Astra Transit** combines aerospace propulsion, power, avionics, and flight equipment for **Create Aeronautics** and **Sable** with optional whole-ship **Ad Astra** planetary transit. All parts work cleanly standalone in normal dimensions, and when **Ad Astra** and **AeroPortals** are installed, your assembled rockets can ascend into space, open the 3D star-map selector, and fly to Earth Orbit, Moon, Mars, Venus, Mercury, and Glacio using tiered Transit Drives.
 
 ---
 
@@ -16,7 +16,7 @@
 * **Power & Fluid Systems:** Solar Panels (combinable arrays), Copper Wires, modular multiblock Energy Tanks, Drain Valves & tank pressure/fuel-mass mechanics, and Hose Anchors.
 * **Flight Equipment & Materials:** Jetpack (uses pressurized air / liquid fuel), Copper Leg Thrusters, Copper Anchor Boots, Space Helmet, and Overworld Titanium Ore / Titanium Alloy progression.
 * **Built-in Documentation:** Create Ponder scenes for thruster assembly, RCS placement, and Gyrodyne operation.
-* **Optional Ad Astra Planetary Transit (when Ad Astra + AeroPortals are installed):** Whole-ship altitude transit with 5-second arrival stabilization, interactive 3D star-map planet selector, Overworld ascent sky/stars & Moon horizon fix, Tier 1–4 Transit Modules (crafted with Titanium + Ad Astra progression), Ad Astra `dimension_physics` profiles, cockpit MFD `TRANSIT` display, and Sputnik / CC: Tweaked `getTransitInfo()` telemetry.
+* **Optional Ad Astra Planetary Transit (when Ad Astra + AeroPortals are installed):** Whole-ship altitude transit with 5-second arrival stabilization, interactive 3D star-map planet selector, Overworld ascent sky/stars & Moon horizon fix, Tier 1–4 Transit Drives (crafted with Titanium + Ad Astra progression), Ad Astra `dimension_physics` profiles, cockpit MFD `TRANSIT` display, and Sputnik / CC: Tweaked `getTransitInfo()` telemetry.
 
 ---
 
