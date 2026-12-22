@@ -21,6 +21,7 @@ public class SputnikNode {
     private final List<SputnikPin> inputs = new ArrayList<>();
     private final List<SputnikPin> outputs = new ArrayList<>();
     private final Map<String, Object> runtimeValues = new HashMap<>();
+    private final Map<String, Object> internalState = new HashMap<>();
 
     public SputnikNode(int id, String typeId, float x, float y) {
         this.id = id;
@@ -148,6 +149,10 @@ public class SputnikNode {
 
     public Map<String, Object> getRuntimeValues() {
         return runtimeValues;
+    }
+
+    public Map<String, Object> getInternalState() {
+        return internalState;
     }
 
     public SputnikPin findPin(String pinId) {

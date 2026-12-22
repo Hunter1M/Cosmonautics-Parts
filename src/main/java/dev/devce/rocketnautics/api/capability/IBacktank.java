@@ -25,10 +25,12 @@ public interface IBacktank {
     }
 
     default int getAir(ItemStack backtank) {
-        return Math.min(backtank.getOrDefault(AllDataComponents.BACKTANK_AIR, 0), getMaxAirCapacity(backtank));
+        int raw = backtank.getOrDefault(AllDataComponents.BACKTANK_AIR, 0);
+        return Math.max(0, Math.min(raw, Math.max(0, getMaxAirCapacity(backtank))));
     }
 
     default Integer setAir(ItemStack backtank, int newAir) {
-        return backtank.set(AllDataComponents.BACKTANK_AIR, Math.min(newAir, getMaxAirCapacity(backtank)));
+        int clamped = Math.max(0, Math.min(newAir, Math.max(0, getMaxAirCapacity(backtank))));
+        return backtank.set(AllDataComponents.BACKTANK_AIR, clamped);
     }
 }

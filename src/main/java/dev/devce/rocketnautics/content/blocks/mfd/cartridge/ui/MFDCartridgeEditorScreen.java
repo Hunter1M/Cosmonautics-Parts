@@ -18,7 +18,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionHand;
 import org.lwjgl.glfw.GLFW;
 import org.luaj.vm2.Globals;
 import org.luaj.vm2.LuaError;
@@ -28,8 +27,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.Deque;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -40,12 +41,24 @@ public class MFDCartridgeEditorScreen extends Screen {
         final ImString content;
         String lastSavedContent;
         boolean isDirty;
+        int cachedLines;
+        int cachedChars;
 
         OpenTab(Path path, String text) {
             this.path = path;
             this.content = new ImString(text, 250000);
             this.lastSavedContent = text;
             this.isDirty = false;
+            recomputeCounts(text);
+        }
+
+        void recomputeCounts(String text) {
+            int lines = 1;
+            for (int i = 0; i < text.length(); i++) {
+                if (text.charAt(i) == '\n') lines++;
+            }
+            this.cachedLines = lines;
+            this.cachedChars = text.length();
         }
 
         String getFileName() {
@@ -67,72 +80,132 @@ public class MFDCartridgeEditorScreen extends Screen {
         }
     }
 
+    private static final java.time.format.DateTimeFormatter TIME_FORMAT =
+            java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final java.util.concurrent.ExecutorService IO_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "Cosmonautics-Cartridge-IO");
+                t.setDaemon(true);
+                return t;
+            });
+
     private final String cartridgeId;
-    private final InteractionHand hand;
     private final Path cartridgeDir;
+    private final java.util.Queue<Runnable> uiTasks = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.Set<Path> pendingOpens = new java.util.HashSet<>();
+    private volatile boolean screenClosed = false;
+    private final ImBoolean tabKeepOpenScratch = new ImBoolean(true);
 
     private final List<OpenTab> openTabs = new ArrayList<>();
     private int activeTabIndex = 0;
     private final List<Path> cartridgeFiles = new ArrayList<>();
 
     private CartridgeMetadata metadata;
+    private boolean metadataDirty = false;
     private final ImString metaTitle = new ImString(128);
     private final ImString metaAuthor = new ImString(128);
     private final ImString metaVersion = new ImString(64);
     private final ImString metaDescription = new ImString(2048);
 
-    private final List<LogEntry> terminalLogs = new ArrayList<>();
+    private final Deque<LogEntry> terminalLogs = new ArrayDeque<>();
     private final ImString replInput = new ImString(2048);
     private final ImString newFileNameInput = new ImString(128);
     private boolean openNewFileModal = false;
+    private boolean newFileModalActive = false;
+    private Path pendingDeletePath = null;
+    private boolean openDeleteConfirmModal = false;
+    private boolean deleteConfirmModalActive = false;
+    private boolean closeDeleteConfirmModalRequested = false;
+    private Globals cachedSyntaxGlobals = null;
 
     private long lastSavedNotificationTime = 0;
-    private boolean autoScrollLogs = true;
+    private final ImBoolean autoScrollLogs = new ImBoolean(true);
 
-    public MFDCartridgeEditorScreen(String cartridgeId, InteractionHand hand) {
+    public MFDCartridgeEditorScreen(String cartridgeId) {
         super(Component.literal("MFD Cartridge Studio - " + cartridgeId));
         this.cartridgeId = (cartridgeId != null && !cartridgeId.isEmpty()) ? cartridgeId : "default";
-        this.hand = hand;
         this.cartridgeDir = CartridgeManager.getCartridgeDir(this.cartridgeId);
 
-        this.metadata = CartridgeManager.getMetadata(this.cartridgeId);
-        this.metaTitle.set(metadata.title != null ? metadata.title : this.cartridgeId);
-        this.metaAuthor.set(metadata.author != null ? metadata.author : "Anonymous");
-        this.metaVersion.set(metadata.version != null ? metadata.version : "1.0.0");
-        this.metaDescription.set(metadata.description != null ? metadata.description : "");
+        this.metadata = new CartridgeMetadata();
+        this.metaTitle.set(this.cartridgeId);
+        this.metaAuthor.set("Anonymous");
+        this.metaVersion.set("1.0.0");
+        this.metaDescription.set("");
 
         log("INFO", "Initialized MFD Cartridge Studio for [" + this.cartridgeId + "]", ImColor.rgb(100, 255, 140));
         log("INFO", "Location: " + cartridgeDir.toAbsolutePath(), ImColor.rgb(160, 160, 160));
 
-        refreshFiles();
+        // Load metadata, file list, and initial script off the render thread
+        IO_EXECUTOR.submit(() -> {
+            CartridgeMetadata loadedMeta = CartridgeManager.getMetadata(this.cartridgeId);
+            List<Path> found = scanFilesOffThread();
+            Path initial = null;
+            Path mainLua = cartridgeDir.resolve("main.lua");
+            if (Files.exists(mainLua)) {
+                initial = mainLua;
+            } else if (!found.isEmpty()) {
+                initial = found.get(0);
+            }
+            final Path toOpen = initial;
+            enqueueUi(() -> {
+                this.metadata = loadedMeta;
+                this.metaTitle.set(loadedMeta.title != null ? loadedMeta.title : this.cartridgeId);
+                this.metaAuthor.set(loadedMeta.author != null ? loadedMeta.author : "Anonymous");
+                this.metaVersion.set(loadedMeta.version != null ? loadedMeta.version : "1.0.0");
+                this.metaDescription.set(loadedMeta.description != null ? loadedMeta.description : "");
+                this.cartridgeFiles.clear();
+                this.cartridgeFiles.addAll(found);
+                if (toOpen != null) {
+                    openFileInTab(toOpen);
+                }
+            });
+        });
+    }
 
-        Path mainLua = cartridgeDir.resolve("main.lua");
-        if (Files.exists(mainLua)) {
-            openFileInTab(mainLua);
-        } else if (!cartridgeFiles.isEmpty()) {
-            openFileInTab(cartridgeFiles.get(0));
+    private void enqueueUi(Runnable task) {
+        if (!screenClosed) {
+            uiTasks.add(task);
         }
     }
 
-    private void log(String level, String msg, int color) {
-        String time = new SimpleDateFormat("HH:mm:ss").format(new Date());
-        terminalLogs.add(new LogEntry(time, level, msg, color));
-        if (terminalLogs.size() > 300) {
-            terminalLogs.remove(0);
+    private void drainUiTasks() {
+        Runnable task;
+        while ((task = uiTasks.poll()) != null) {
+            task.run();
         }
     }
 
-    private void refreshFiles() {
-        cartridgeFiles.clear();
+    private List<Path> scanFilesOffThread() {
+        List<Path> result = new ArrayList<>();
         if (Files.exists(cartridgeDir)) {
             try (Stream<Path> stream = Files.walk(cartridgeDir, 3)) {
                 stream.filter(Files::isRegularFile)
                       .filter(p -> !p.getFileName().toString().equals("metadata.json"))
-                      .forEach(cartridgeFiles::add);
+                      .forEach(result::add);
             } catch (IOException e) {
-                log("ERROR", "Failed to refresh file list: " + e.getMessage(), ImColor.rgb(255, 90, 90));
+                String msg = e.getMessage();
+                enqueueUi(() -> log("ERROR", "Failed to refresh file list: " + msg, ImColor.rgb(255, 90, 90)));
             }
         }
+        return result;
+    }
+
+    private void log(String level, String msg, int color) {
+        String time = java.time.LocalTime.now().format(TIME_FORMAT);
+        terminalLogs.addLast(new LogEntry(time, level, msg, color));
+        while (terminalLogs.size() > 300) {
+            terminalLogs.removeFirst();
+        }
+    }
+
+    private void refreshFiles() {
+        IO_EXECUTOR.submit(() -> {
+            List<Path> found = scanFilesOffThread();
+            enqueueUi(() -> {
+                cartridgeFiles.clear();
+                cartridgeFiles.addAll(found);
+            });
+        });
     }
 
     private void openFileInTab(Path path) {
@@ -142,108 +215,202 @@ public class MFDCartridgeEditorScreen extends Screen {
                 return;
             }
         }
-        try {
-            String content = Files.exists(path) ? Files.readString(path) : "";
-            OpenTab tab = new OpenTab(path, content);
-            openTabs.add(tab);
-            activeTabIndex = openTabs.size() - 1;
-            log("INFO", "Opened " + path.getFileName(), ImColor.rgb(120, 200, 255));
-        } catch (IOException e) {
-            log("ERROR", "Failed to open " + path.getFileName() + ": " + e.getMessage(), ImColor.rgb(255, 90, 90));
+        String lower = path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        if (!lower.endsWith(".lua") && !lower.endsWith(".txt") && !lower.endsWith(".json") && !lower.endsWith(".md") && !lower.endsWith(".cfg")) {
+            log("WARN", "Binary/unsupported file cannot be edited: " + path.getFileName(), ImColor.rgb(255, 200, 80));
+            return;
         }
+        if (!pendingOpens.add(path)) {
+            return;
+        }
+        IO_EXECUTOR.submit(() -> {
+            try {
+                if (Files.exists(path)) {
+                    long size = Files.size(path);
+                    if (size > 240_000L) {
+                        enqueueUi(() -> {
+                            pendingOpens.remove(path);
+                            log("WARN", "File too large to edit safely (" + (size / 1024) + " KB > 240 KB): " + path.getFileName(), ImColor.rgb(255, 200, 80));
+                        });
+                        return;
+                    }
+                }
+                String content = Files.exists(path) ? Files.readString(path) : "";
+                enqueueUi(() -> {
+                    pendingOpens.remove(path);
+                    for (int i = 0; i < openTabs.size(); i++) {
+                        if (openTabs.get(i).path.equals(path)) {
+                            activeTabIndex = i;
+                            return;
+                        }
+                    }
+                    OpenTab tab = new OpenTab(path, content);
+                    openTabs.add(tab);
+                    activeTabIndex = openTabs.size() - 1;
+                    log("INFO", "Opened " + path.getFileName(), ImColor.rgb(120, 200, 255));
+                });
+            } catch (IOException e) {
+                String msg = e.getMessage();
+                enqueueUi(() -> {
+                    pendingOpens.remove(path);
+                    log("ERROR", "Failed to open " + path.getFileName() + ": " + msg, ImColor.rgb(255, 90, 90));
+                });
+            }
+        });
+    }
+
+    private void saveTab(OpenTab tab) {
+        if (tab == null) return;
+        final Path path = tab.path;
+        final String fileName = tab.getFileName();
+        final String code = tab.content.get();
+        IO_EXECUTOR.submit(() -> {
+            try {
+                if (path.getParent() != null) {
+                    Files.createDirectories(path.getParent());
+                }
+                Files.writeString(path, code);
+                enqueueUi(() -> {
+                    tab.lastSavedContent = code;
+                    if (code.equals(tab.content.get())) {
+                        tab.isDirty = false;
+                    }
+                    lastSavedNotificationTime = System.currentTimeMillis();
+                    log("INFO", "Saved " + fileName, ImColor.rgb(100, 255, 140));
+                });
+            } catch (IOException e) {
+                String msg = e.getMessage();
+                enqueueUi(() -> log("ERROR", "Failed to save " + fileName + ": " + msg, ImColor.rgb(255, 90, 90)));
+            }
+        });
     }
 
     private void saveCurrentTab() {
         if (activeTabIndex >= 0 && activeTabIndex < openTabs.size()) {
-            OpenTab tab = openTabs.get(activeTabIndex);
-            try {
-                Files.createDirectories(tab.path.getParent());
-                String code = tab.content.get();
-                Files.writeString(tab.path, code);
-                tab.lastSavedContent = code;
-                tab.isDirty = false;
-                lastSavedNotificationTime = System.currentTimeMillis();
-                log("INFO", "Saved " + tab.getFileName(), ImColor.rgb(100, 255, 140));
-            } catch (IOException e) {
-                log("ERROR", "Failed to save " + tab.getFileName() + ": " + e.getMessage(), ImColor.rgb(255, 90, 90));
-            }
+            saveTab(openTabs.get(activeTabIndex));
         }
     }
 
     private void saveAll() {
         for (OpenTab tab : openTabs) {
             if (tab.isDirty) {
-                try {
-                    Files.createDirectories(tab.path.getParent());
-                    String code = tab.content.get();
-                    Files.writeString(tab.path, code);
-                    tab.lastSavedContent = code;
-                    tab.isDirty = false;
-                } catch (IOException e) {
-                    log("ERROR", "Failed to save " + tab.getFileName() + ": " + e.getMessage(), ImColor.rgb(255, 90, 90));
-                }
+                saveTab(tab);
             }
         }
-        saveMetadataChanges();
-        lastSavedNotificationTime = System.currentTimeMillis();
-        log("INFO", "Saved all files and metadata successfully.", ImColor.rgb(100, 255, 140));
+        if (metadataDirty) {
+            saveMetadataChanges();
+        }
     }
 
     private void saveMetadataChanges() {
-        metadata.title = metaTitle.get().trim();
-        metadata.author = metaAuthor.get().trim();
-        metadata.version = metaVersion.get().trim();
-        metadata.description = metaDescription.get().trim();
-        CartridgeManager.saveMetadata(cartridgeId, metadata);
-        lastSavedNotificationTime = System.currentTimeMillis();
-        log("INFO", "Updated cartridge metadata.", ImColor.rgb(100, 255, 140));
+        final CartridgeMetadata snapshot = new CartridgeMetadata();
+        snapshot.title = metaTitle.get().trim();
+        snapshot.author = metaAuthor.get().trim();
+        snapshot.version = metaVersion.get().trim();
+        snapshot.description = metaDescription.get().trim();
+        metadata.title = snapshot.title;
+        metadata.author = snapshot.author;
+        metadata.version = snapshot.version;
+        metadata.description = snapshot.description;
+        IO_EXECUTOR.submit(() -> {
+            boolean ok = CartridgeManager.saveMetadata(cartridgeId, snapshot);
+            enqueueUi(() -> {
+                if (ok) {
+                    metadataDirty = false;
+                    lastSavedNotificationTime = System.currentTimeMillis();
+                    log("INFO", "Updated cartridge metadata.", ImColor.rgb(100, 255, 140));
+                } else {
+                    log("ERROR", "Failed to save cartridge metadata to disk.", ImColor.rgb(255, 90, 90));
+                }
+            });
+        });
     }
 
     private void createNewFile(String name) {
         String clean = name.trim();
         if (clean.isEmpty()) return;
         if (!clean.endsWith(".lua")) clean += ".lua";
-        Path target = cartridgeDir.resolve(clean);
-        if (Files.exists(target)) {
-            log("WARN", "File already exists: " + clean, ImColor.rgb(255, 200, 80));
-            openFileInTab(target);
+        Path root = cartridgeDir.toAbsolutePath().normalize();
+        Path target = root.resolve(clean).normalize();
+        if (!target.startsWith(root)) {
+            log("ERROR", "Invalid file path (outside cartridge folder): " + clean, ImColor.rgb(255, 90, 90));
             return;
         }
-        try {
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, "local M = {}\n\nfunction M.init()\nend\n\nfunction M.update()\nend\n\nreturn M\n");
-            refreshFiles();
-            openFileInTab(target);
-            log("INFO", "Created new script: " + clean, ImColor.rgb(100, 255, 140));
-        } catch (IOException e) {
-            log("ERROR", "Failed to create file: " + e.getMessage(), ImColor.rgb(255, 90, 90));
-        }
+        final String finalClean = clean;
+        IO_EXECUTOR.submit(() -> {
+            if (Files.exists(target)) {
+                enqueueUi(() -> {
+                    log("WARN", "File already exists: " + finalClean, ImColor.rgb(255, 200, 80));
+                    openFileInTab(target);
+                });
+                return;
+            }
+            try {
+                if (target.getParent() != null) {
+                    Files.createDirectories(target.getParent());
+                }
+                Files.writeString(target, """
+                        function init()
+                        end
+
+                        function update()
+                            clear(0x0C1018)
+                        end
+                        """);
+                List<Path> found = scanFilesOffThread();
+                enqueueUi(() -> {
+                    cartridgeFiles.clear();
+                    cartridgeFiles.addAll(found);
+                    openFileInTab(target);
+                    log("INFO", "Created new script: " + finalClean, ImColor.rgb(100, 255, 140));
+                });
+            } catch (IOException e) {
+                String msg = e.getMessage();
+                enqueueUi(() -> log("ERROR", "Failed to create file: " + msg, ImColor.rgb(255, 90, 90)));
+            }
+        });
     }
 
     private void deleteFile(Path path) {
-        try {
-            Files.deleteIfExists(path);
-            openTabs.removeIf(t -> t.path.equals(path));
-            if (activeTabIndex >= openTabs.size()) {
-                activeTabIndex = Math.max(0, openTabs.size() - 1);
+        IO_EXECUTOR.submit(() -> {
+            try {
+                Files.deleteIfExists(path);
+                List<Path> found = scanFilesOffThread();
+                enqueueUi(() -> {
+                    for (int i = openTabs.size() - 1; i >= 0; i--) {
+                        if (openTabs.get(i).path.equals(path)) {
+                            openTabs.remove(i);
+                            if (i < activeTabIndex) {
+                                activeTabIndex--;
+                            }
+                        }
+                    }
+                    if (activeTabIndex >= openTabs.size()) {
+                        activeTabIndex = Math.max(0, openTabs.size() - 1);
+                    }
+                    cartridgeFiles.clear();
+                    cartridgeFiles.addAll(found);
+                    log("INFO", "Deleted file: " + path.getFileName(), ImColor.rgb(255, 150, 100));
+                });
+            } catch (IOException e) {
+                String msg = e.getMessage();
+                enqueueUi(() -> log("ERROR", "Failed to delete file: " + msg, ImColor.rgb(255, 90, 90)));
             }
-            refreshFiles();
-            log("INFO", "Deleted file: " + path.getFileName(), ImColor.rgb(255, 150, 100));
-        } catch (IOException e) {
-            log("ERROR", "Failed to delete file: " + e.getMessage(), ImColor.rgb(255, 90, 90));
-        }
+        });
     }
 
     private void validateSyntax(OpenTab tab) {
         if (tab == null) return;
         try {
-            Globals globals = LuaSandbox.createSandboxedGlobals();
-            globals.load(tab.content.get());
+            if (cachedSyntaxGlobals == null) {
+                cachedSyntaxGlobals = LuaSandbox.createSandboxedGlobals();
+            }
+            LuaSandbox.loadTextScript(cachedSyntaxGlobals, tab.content.get(), tab.getFileName());
             log("INFO", "[Syntax OK] " + tab.getFileName() + " compiled without errors.", ImColor.rgb(100, 255, 140));
         } catch (LuaError e) {
             log("ERROR", "[Syntax Error] " + tab.getFileName() + ": " + e.getMessage(), ImColor.rgb(255, 90, 90));
-        } catch (Exception e) {
-            log("ERROR", "[Validation Error] " + e.getMessage(), ImColor.rgb(255, 90, 90));
+        } catch (Throwable t) {
+            log("ERROR", "[Validation Error] " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()), ImColor.rgb(255, 90, 90));
         }
     }
 
@@ -255,16 +422,17 @@ public class MFDCartridgeEditorScreen extends Screen {
             Globals globals = LuaSandbox.createSandboxedGlobals();
             LuaValue chunk;
             try {
-                chunk = globals.load("return " + clean);
+                chunk = LuaSandbox.loadTextScript(globals, "return " + clean, "repl");
             } catch (Exception ignored) {
-                chunk = globals.load(clean);
+                chunk = LuaSandbox.loadTextScript(globals, clean, "repl");
             }
+            LuaSandbox.resetBudget(globals);
             LuaValue result = chunk.call();
             log("RESULT", "= " + (result.isnil() ? "nil" : result.tojstring()), ImColor.rgb(120, 220, 255));
         } catch (LuaError e) {
             log("ERROR", e.getMessage(), ImColor.rgb(255, 90, 90));
-        } catch (Exception e) {
-            log("ERROR", e.getMessage(), ImColor.rgb(255, 90, 90));
+        } catch (Throwable t) {
+            log("ERROR", t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName(), ImColor.rgb(255, 90, 90));
         }
     }
 
@@ -278,7 +446,15 @@ public class MFDCartridgeEditorScreen extends Screen {
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        drainUiTasks();
         ImGuiManager.getInstance().renderScreen(this::renderStudio);
+    }
+
+    @Override
+    public void removed() {
+        screenClosed = true;
+        uiTasks.clear();
+        super.removed();
     }
 
     private void renderStudio() {
@@ -289,25 +465,34 @@ public class MFDCartridgeEditorScreen extends Screen {
         int flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
                 | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.MenuBar | ImGuiWindowFlags.NoBringToFrontOnFocus;
 
-        if (ImGui.begin("MFDCartridgeStudioWindow", flags)) {
-            renderMenuBar(io);
+        try {
+            if (ImGui.begin("MFDCartridgeStudioWindow", flags)) {
+                renderMenuBar(io);
 
-            float leftPanelWidth = 230.0f;
-            float totalHeight = ImGui.getContentRegionAvailY();
+                float leftPanelWidth = Math.min(230.0f, Math.max(120.0f, io.getDisplaySizeX() * 0.25f));
+                float totalHeight = ImGui.getContentRegionAvailY();
 
-            ImGui.beginChild("FileExplorerPanel", leftPanelWidth, totalHeight, true);
-            renderFileExplorer();
-            ImGui.endChild();
+                ImGui.beginChild("FileExplorerPanel", leftPanelWidth, totalHeight, true);
+                try {
+                    renderFileExplorer();
+                } finally {
+                    ImGui.endChild();
+                }
 
-            ImGui.sameLine();
+                ImGui.sameLine();
 
-            ImGui.beginChild("CenterEditorArea", 0.0f, totalHeight, false);
-            renderMainWorkspace();
-            ImGui.endChild();
+                ImGui.beginChild("CenterEditorArea", 0.0f, totalHeight, false);
+                try {
+                    renderMainWorkspace();
+                } finally {
+                    ImGui.endChild();
+                }
 
-            renderModals();
+                renderModals();
+            }
+        } finally {
+            ImGui.end();
         }
-        ImGui.end();
     }
 
     private void renderMenuBar(ImGuiIO io) {
@@ -391,20 +576,22 @@ public class MFDCartridgeEditorScreen extends Screen {
         ImGui.beginChild("FilesListScroll", 0.0f, 0.0f, false);
         for (Path file : cartridgeFiles) {
             String fileName = file.getFileName().toString();
+            String fullKey = file.toString();
             boolean isSelected = (!openTabs.isEmpty() && activeTabIndex >= 0
                     && activeTabIndex < openTabs.size() && openTabs.get(activeTabIndex).path.equals(file));
 
-            if (ImGui.selectable(fileName + "##fileitem", isSelected)) {
+            if (ImGui.selectable(fileName + "##file_" + fullKey, isSelected)) {
                 openFileInTab(file);
             }
 
-            if (ImGui.beginPopupContextItem("file_ctx_" + fileName)) {
+            if (ImGui.beginPopupContextItem("file_ctx_" + fullKey)) {
                 if (ImGui.menuItem("Open In Editor")) {
                     openFileInTab(file);
                 }
                 ImGui.separator();
-                if (ImGui.menuItem("Delete File")) {
-                    deleteFile(file);
+                if (ImGui.menuItem("Delete File...")) {
+                    pendingDeletePath = file;
+                    openDeleteConfirmModal = true;
                 }
                 ImGui.endPopup();
             }
@@ -431,8 +618,8 @@ public class MFDCartridgeEditorScreen extends Screen {
 
     private void renderCodeEditorView() {
         float totalHeight = ImGui.getContentRegionAvailY();
-        float bottomConsoleHeight = Math.max(160.0f, totalHeight * 0.32f);
-        float editorHeight = totalHeight - bottomConsoleHeight - 12.0f;
+        float bottomConsoleHeight = Math.min(totalHeight * 0.45f, Math.max(100.0f, totalHeight * 0.32f));
+        float editorHeight = Math.max(80.0f, totalHeight - bottomConsoleHeight - 12.0f);
 
         if (openTabs.isEmpty()) {
             ImGui.beginChild("EmptyEditorPlaceholder", 0.0f, editorHeight, true);
@@ -444,15 +631,17 @@ public class MFDCartridgeEditorScreen extends Screen {
                 for (int i = 0; i < openTabs.size(); i++) {
                     OpenTab tab = openTabs.get(i);
                     String label = tab.getFileName() + (tab.isDirty ? " *###tab_" : "###tab_") + tab.path.toString();
-                    ImBoolean keepOpen = new ImBoolean(true);
+                    tabKeepOpenScratch.set(true);
 
-                    if (ImGui.beginTabItem(label, keepOpen)) {
+                    if (ImGui.beginTabItem(label, tabKeepOpenScratch)) {
                         activeTabIndex = i;
 
                         ImGui.beginChild("EditorContainer", 0.0f, editorHeight - 34.0f, false);
                         int inputFlags = ImGuiInputTextFlags.AllowTabInput;
                         if (ImGui.inputTextMultiline("##source_code", tab.content, -1.0f, -1.0f, inputFlags)) {
-                            tab.isDirty = !tab.content.get().equals(tab.lastSavedContent);
+                            String text = tab.content.get();
+                            tab.isDirty = !text.equals(tab.lastSavedContent);
+                            tab.recomputeCounts(text);
                         }
                         ImGui.endChild();
 
@@ -461,12 +650,14 @@ public class MFDCartridgeEditorScreen extends Screen {
                         ImGui.endTabItem();
                     }
 
-                    if (!keepOpen.get()) {
+                    if (!tabKeepOpenScratch.get()) {
                         if (tab.isDirty) {
-                            saveCurrentTab();
+                            saveTab(tab);
                         }
                         openTabs.remove(i);
-                        if (activeTabIndex >= openTabs.size()) {
+                        if (i < activeTabIndex) {
+                            activeTabIndex--;
+                        } else if (activeTabIndex >= openTabs.size()) {
                             activeTabIndex = Math.max(0, openTabs.size() - 1);
                         }
                         break;
@@ -484,10 +675,7 @@ public class MFDCartridgeEditorScreen extends Screen {
 
     private void renderEditorStatusBar(OpenTab tab) {
         ImGui.separator();
-        int lineCount = tab.content.get().split("\n", -1).length;
-        int charCount = tab.content.get().length();
-
-        ImGui.textDisabled("Lines: " + lineCount + " | Chars: " + charCount);
+        ImGui.textDisabled("Lines: " + tab.cachedLines + " | Chars: " + tab.cachedChars);
         ImGui.sameLine();
         if (tab.isDirty) {
             ImGui.textColored(1.0f, 0.7f, 0.2f, 1.0f, "[MODIFIED]");
@@ -495,13 +683,13 @@ public class MFDCartridgeEditorScreen extends Screen {
             ImGui.textColored(0.4f, 0.9f, 0.4f, 1.0f, "[CLEAN]");
         }
 
-        ImGui.sameLine(ImGui.getContentRegionAvailX() - 180.0f);
+        ImGui.sameLine();
         if (ImGui.button("Check Syntax", 95.0f, 20.0f)) {
             validateSyntax(tab);
         }
         ImGui.sameLine();
         if (ImGui.button("Save (Ctrl+S)", 95.0f, 20.0f)) {
-            saveCurrentTab();
+            saveTab(tab);
         }
     }
 
@@ -528,7 +716,7 @@ public class MFDCartridgeEditorScreen extends Screen {
                     ImGui.sameLine();
                     ImGui.textUnformatted(entry.message);
                 }
-                if (autoScrollLogs && ImGui.getScrollY() >= ImGui.getScrollMaxY() - 20.0f) {
+                if (autoScrollLogs.get() && ImGui.getScrollY() >= ImGui.getScrollMaxY() - 20.0f) {
                     ImGui.setScrollHereY(1.0f);
                 }
                 ImGui.endChild();
@@ -567,7 +755,9 @@ public class MFDCartridgeEditorScreen extends Screen {
                                           entry.message);
                     }
                 }
-                ImGui.setScrollHereY(1.0f);
+                if (autoScrollLogs.get() && ImGui.getScrollY() >= ImGui.getScrollMaxY() - 20.0f) {
+                    ImGui.setScrollHereY(1.0f);
+                }
                 ImGui.endChild();
 
                 ImGui.endTabItem();
@@ -586,19 +776,19 @@ public class MFDCartridgeEditorScreen extends Screen {
         ImGui.spacing();
 
         ImGui.text("Package Title:");
-        ImGui.inputText("##meta_title", metaTitle);
+        if (ImGui.inputText("##meta_title", metaTitle)) metadataDirty = true;
 
         ImGui.spacing();
         ImGui.text("Author:");
-        ImGui.inputText("##meta_author", metaAuthor);
+        if (ImGui.inputText("##meta_author", metaAuthor)) metadataDirty = true;
 
         ImGui.spacing();
         ImGui.text("Version:");
-        ImGui.inputText("##meta_version", metaVersion);
+        if (ImGui.inputText("##meta_version", metaVersion)) metadataDirty = true;
 
         ImGui.spacing();
         ImGui.text("Description:");
-        ImGui.inputTextMultiline("##meta_desc", metaDescription, -1.0f, 120.0f, 0);
+        if (ImGui.inputTextMultiline("##meta_desc", metaDescription, -1.0f, 120.0f, 0)) metadataDirty = true;
 
         ImGui.spacing();
         ImGui.separator();
@@ -609,13 +799,23 @@ public class MFDCartridgeEditorScreen extends Screen {
         }
     }
 
+    private boolean closeNewFileModalRequested = false;
+
     private void renderModals() {
         if (openNewFileModal) {
             ImGui.openPopup("Create New Script##NewFileModal");
             openNewFileModal = false;
         }
 
+        newFileModalActive = false;
         if (ImGui.beginPopupModal("Create New Script##NewFileModal", ImGuiWindowFlags.AlwaysAutoResize)) {
+            newFileModalActive = true;
+            if (closeNewFileModalRequested) {
+                closeNewFileModalRequested = false;
+                ImGui.closeCurrentPopup();
+                ImGui.endPopup();
+                return;
+            }
             ImGui.text("Enter file name for new Lua script:");
             ImGui.spacing();
 
@@ -637,6 +837,52 @@ public class MFDCartridgeEditorScreen extends Screen {
                 ImGui.closeCurrentPopup();
             }
 
+            ImGui.endPopup();
+        }
+
+        if (openDeleteConfirmModal && pendingDeletePath != null) {
+            ImGui.openPopup("Confirm File Deletion##DeleteFileModal");
+            openDeleteConfirmModal = false;
+        }
+
+        deleteConfirmModalActive = false;
+        if (ImGui.beginPopupModal("Confirm File Deletion##DeleteFileModal", ImGuiWindowFlags.AlwaysAutoResize)) {
+            deleteConfirmModalActive = true;
+            if (closeDeleteConfirmModalRequested || pendingDeletePath == null) {
+                closeDeleteConfirmModalRequested = false;
+                pendingDeletePath = null;
+                ImGui.closeCurrentPopup();
+                ImGui.endPopup();
+                return;
+            }
+
+            boolean hasUnsaved = false;
+            for (OpenTab t : openTabs) {
+                if (t.path.equals(pendingDeletePath) && t.isDirty) {
+                    hasUnsaved = true;
+                    break;
+                }
+            }
+
+            ImGui.text("Permanently delete \"" + pendingDeletePath.getFileName() + "\"?");
+            if (hasUnsaved) {
+                ImGui.textColored(1.0f, 0.55f, 0.25f, 1.0f, "Warning: This file has unsaved changes!");
+            }
+            ImGui.spacing();
+            ImGui.separator();
+            ImGui.spacing();
+
+            if (ImGui.button("Delete", 120.0f, 26.0f)) {
+                Path toDelete = pendingDeletePath;
+                pendingDeletePath = null;
+                deleteFile(toDelete);
+                ImGui.closeCurrentPopup();
+            }
+            ImGui.sameLine();
+            if (ImGui.button("Cancel", 120.0f, 26.0f)) {
+                pendingDeletePath = null;
+                ImGui.closeCurrentPopup();
+            }
             ImGui.endPopup();
         }
     }
@@ -691,7 +937,13 @@ public class MFDCartridgeEditorScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            this.onClose();
+            if (deleteConfirmModalActive) {
+                closeDeleteConfirmModalRequested = true;
+            } else if (newFileModalActive) {
+                closeNewFileModalRequested = true;
+            } else {
+                this.onClose();
+            }
             return true;
         }
 

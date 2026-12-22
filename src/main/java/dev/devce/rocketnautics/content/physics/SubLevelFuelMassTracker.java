@@ -3,6 +3,8 @@ package dev.devce.rocketnautics.content.physics;
 import com.simibubi.create.content.fluids.tank.CreativeFluidTankBlockEntity;
 import com.simibubi.create.content.fluids.tank.FluidTankBlockEntity;
 import dev.devce.rocketnautics.RocketConfig;
+import dev.devce.rocketnautics.content.blocks.pressurized_tank.PressurizedTankBlockEntity;
+import dev.devce.rocketnautics.content.blocks.rcs_tank.RCSTankBlockEntity;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
@@ -10,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.neoforged.neoforge.fluids.FluidStack;
 import org.joml.Vector3d;
 
 import java.util.*;
@@ -18,27 +21,32 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class SubLevelFuelMassTracker {
     public record TankFuel(double mass, Vector3d centerPos, double width, double height) {}
 
-    private static final Map<UUID, Set<FluidTankBlockEntity>> TANKS_BY_SUBLEVEL = new ConcurrentHashMap<>();
+    private static final Map<UUID, Set<BlockEntity>> TANKS_BY_SUBLEVEL = new ConcurrentHashMap<>();
 
     private SubLevelFuelMassTracker() {}
 
-    public static void registerTank(ServerSubLevel subLevel, FluidTankBlockEntity tank) {
+    public static void registerTank(ServerSubLevel subLevel, BlockEntity tank) {
         if (subLevel == null || tank == null || tank.isRemoved()) return;
         if (tank instanceof CreativeFluidTankBlockEntity) return;
 
-        FluidTankBlockEntity controller = tank.getControllerBE() != null ? tank.getControllerBE() : tank;
-        if (controller instanceof CreativeFluidTankBlockEntity) return;
+        BlockEntity target = tank;
+        if (tank instanceof FluidTankBlockEntity ft) {
+            FluidTankBlockEntity controller = ft.getControllerBE();
+            if (controller instanceof CreativeFluidTankBlockEntity) return;
+            target = controller != null ? controller : ft;
+        }
 
         TANKS_BY_SUBLEVEL.computeIfAbsent(subLevel.getUniqueId(), k -> Collections.newSetFromMap(new ConcurrentHashMap<>()))
-                .add(controller);
+                .add(target);
     }
 
-    public static void unregisterTank(ServerSubLevel subLevel, FluidTankBlockEntity tank) {
+    public static void unregisterTank(ServerSubLevel subLevel, BlockEntity tank) {
         if (subLevel == null || tank == null) return;
-        Set<FluidTankBlockEntity> set = TANKS_BY_SUBLEVEL.get(subLevel.getUniqueId());
+        Set<BlockEntity> set = TANKS_BY_SUBLEVEL.get(subLevel.getUniqueId());
         if (set != null) {
-            FluidTankBlockEntity controller = tank.getControllerBE() != null ? tank.getControllerBE() : tank;
-            set.remove(controller);
+            if (tank instanceof FluidTankBlockEntity ft && ft.getControllerBE() != null) {
+                set.remove(ft.getControllerBE());
+            }
             set.remove(tank);
         }
     }
@@ -56,7 +64,7 @@ public final class SubLevelFuelMassTracker {
             return Collections.emptyList();
         }
 
-        Set<FluidTankBlockEntity> tanks = TANKS_BY_SUBLEVEL.get(subLevel.getUniqueId());
+        Set<BlockEntity> tanks = TANKS_BY_SUBLEVEL.get(subLevel.getUniqueId());
         if (tanks == null) {
             scanAndPopulateTanks(subLevel);
             tanks = TANKS_BY_SUBLEVEL.get(subLevel.getUniqueId());
@@ -67,24 +75,32 @@ public final class SubLevelFuelMassTracker {
         }
 
         List<TankFuel> result = new ArrayList<>(tanks.size());
-        Iterator<FluidTankBlockEntity> it = tanks.iterator();
+        Iterator<BlockEntity> it = tanks.iterator();
 
         while (it.hasNext()) {
-            FluidTankBlockEntity tank = it.next();
-            if (tank == null || tank.isRemoved()) {
-                it.remove();
-                continue;
-            }
-            if (tank instanceof CreativeFluidTankBlockEntity) {
+            BlockEntity be = it.next();
+            if (be == null || be.isRemoved() || be instanceof CreativeFluidTankBlockEntity) {
                 it.remove();
                 continue;
             }
 
-            net.neoforged.neoforge.fluids.FluidStack fluid = net.neoforged.neoforge.fluids.FluidStack.EMPTY;
+            FluidStack fluid = FluidStack.EMPTY;
+            double width = 1.0;
+            double height = 1.0;
+
             try {
-                var storage = tank.getTank(0);
-                if (storage != null) {
-                    fluid = storage.getFluid();
+                if (be instanceof FluidTankBlockEntity tank) {
+                    var storage = tank.getTank(0);
+                    if (storage != null) fluid = storage.getFluid();
+                    width = Math.max(1, tank.getWidth());
+                    height = Math.max(1, tank.getHeight());
+                } else if (be instanceof PressurizedTankBlockEntity pt) {
+                    fluid = pt.fluidTank.getFluid();
+                } else if (be instanceof RCSTankBlockEntity rcs) {
+                    fluid = rcs.propellantTank.getFluid();
+                } else {
+                    it.remove();
+                    continue;
                 }
             } catch (Throwable ignored) {}
 
@@ -102,9 +118,7 @@ public final class SubLevelFuelMassTracker {
                 continue;
             }
 
-            BlockPos pos = tank.getBlockPos();
-            double width = Math.max(1, tank.getWidth());
-            double height = Math.max(1, tank.getHeight());
+            BlockPos pos = be.getBlockPos();
             Vector3d center = new Vector3d(
                     pos.getX() + width * 0.5,
                     pos.getY() + height * 0.5,
@@ -132,7 +146,7 @@ public final class SubLevelFuelMassTracker {
         ServerLevel level = subLevel.getLevel();
         if (level == null) return;
 
-        Set<FluidTankBlockEntity> set = Collections.newSetFromMap(new ConcurrentHashMap<>());
+        Set<BlockEntity> set = Collections.newSetFromMap(new ConcurrentHashMap<>());
         for (PlotChunkHolder chunkHolder : plot.getLoadedChunks()) {
             LevelChunk chunk = chunkHolder.getChunk();
             if (chunk == null) continue;
@@ -144,6 +158,8 @@ public final class SubLevelFuelMassTracker {
                     if (!(target instanceof CreativeFluidTankBlockEntity)) {
                         set.add(target);
                     }
+                } else if (be instanceof PressurizedTankBlockEntity || be instanceof RCSTankBlockEntity) {
+                    set.add(be);
                 }
             }
         }

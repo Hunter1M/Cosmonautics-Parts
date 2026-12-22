@@ -103,8 +103,15 @@ public abstract class MergedMassTrackerMixin {
             this.inertiaTensor.add(fuelInertia);
         }
 
-        this.inverseMass = 1.0 / this.mass;
-        this.inertiaTensor.invert(this.inverseInertiaTensor);
+        if (this.mass > 1e-9 && Double.isFinite(this.mass)) {
+            this.inverseMass = 1.0 / this.mass;
+        } else {
+            this.inverseMass = 0.0;
+        }
+        double det = this.inertiaTensor.determinant();
+        if (Math.abs(det) > 1e-12 && Double.isFinite(det)) {
+            this.inertiaTensor.invert(this.inverseInertiaTensor);
+        }
 
         this.uploadData();
         this.setPreviousValues();

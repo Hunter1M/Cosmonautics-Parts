@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:plates/titanium_alloy"
+    },
+    "D": {
+      "item": "minecraft:diamond_block"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    },
+    "G": {
+      "item": "minecraft:glass"
+    },
+    "T": {
+      "item": "rocketnautics:energy_tank"
+    }
+  },
+  "pattern": [
+    "ATA",
+    "EDE",
+    "AGA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:orbital_laser_drill"
+  }
+}

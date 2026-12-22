@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "TCT",
+    "GEG",
+    "TRT"
+  ],
+  "key": {
+    "T": {
+      "item": "rocketnautics:titanium_sheet"
+    },
+    "C": {
+      "item": "rocketnautics:titanium_casing"
+    },
+    "G": {
+      "item": "minecraft:tinted_glass"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "result": {
+    "id": "rocketnautics:mfd",
+    "count": 1
+  }
+}

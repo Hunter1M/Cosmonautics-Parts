@@ -190,15 +190,27 @@ public class CreativeThrusterBlockEntity extends AbstractThrusterBlockEntity {
 
     @Override
     public void setActive(boolean active) {
-        this.computerControl = true;
-        this.computerActive = active;
+        if (active) {
+            this.computerControl = true;
+            this.computerActive = true;
+            if (this.computerThrottle <= 0.0f) {
+                this.computerThrottle = 1.0f;
+            }
+        } else {
+            this.computerActive = false;
+            this.computerControl = false;
+            this.computerThrottle = 0.0f;
+        }
         notifyUpdate();
     }
 
     @Override
     public void setThrottle(float throttle) {
-        this.computerControl = true;
-        this.computerThrottle = Math.max(0.0f, Math.min(1.0f, throttle));
+        if (!Float.isFinite(throttle)) return;
+        float clamped = Math.max(0.0f, Math.min(1.0f, throttle));
+        this.computerControl = clamped > 0.0f;
+        this.computerActive = clamped > 0.0f;
+        this.computerThrottle = clamped;
         notifyUpdate();
     }
 
@@ -206,7 +218,7 @@ public class CreativeThrusterBlockEntity extends AbstractThrusterBlockEntity {
     public double readValue(String key) {
         if ("active".equals(key) || "ignition".equals(key)) return isActive() ? 1.0 : 0.0;
         if ("thrust".equals(key)) return getCurrentPower() * 50.0;
-        if ("throttle".equals(key)) return fuelThrottle;
+        if ("throttle".equals(key)) return computerControl ? computerThrottle : fuelThrottle;
         return 0;
     }
 

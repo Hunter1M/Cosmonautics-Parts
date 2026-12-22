@@ -1,0 +1,17 @@
+{
+  "variants": {
+    "facing=down,docked=false":  { "model": "rocketnautics:block/docking_port", "x": 180 },
+    "facing=up,docked=false":    { "model": "rocketnautics:block/docking_port" },
+    "facing=north,docked=false": { "model": "rocketnautics:block/docking_port", "x": 90 },
+    "facing=south,docked=false": { "model": "rocketnautics:block/docking_port", "x": 90, "y": 180 },
+    "facing=west,docked=false":  { "model": "rocketnautics:block/docking_port", "x": 90, "y": 270 },
+    "facing=east,docked=false":  { "model": "rocketnautics:block/docking_port", "x": 90, "y": 90 },
+
+    "facing=down,docked=true":   { "model": "rocketnautics:block/docking_port_docked", "x": 180 },
+    "facing=up,docked=true":     { "model": "rocketnautics:block/docking_port_docked" },
+    "facing=north,docked=true":  { "model": "rocketnautics:block/docking_port_docked", "x": 90 },
+    "facing=south,docked=true":  { "model": "rocketnautics:block/docking_port_docked", "x": 90, "y": 180 },
+    "facing=west,docked=true":   { "model": "rocketnautics:block/docking_port_docked", "x": 90, "y": 270 },
+    "facing=east,docked=true":   { "model": "rocketnautics:block/docking_port_docked", "x": 90, "y": 90 }
+  }
+}

@@ -12,8 +12,10 @@ rootProject.name = 'rocketnautics'
 
 dependencyResolutionManagement {
     repositories {
-        maven {
-            url uri('local_maven')
+        if (file('local_maven').exists()) {
+            maven {
+                url uri('local_maven')
+            }
         }
         mavenCentral()
         maven {

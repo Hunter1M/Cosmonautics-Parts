@@ -79,7 +79,79 @@ public final class SputnikNodeGraphPanel {
     private static int dragPinColor = 0xFFFFFFFF;
 
     private static long lastSavedTime = 0;
+    private static boolean savePending = false;
+    private static long savePendingSinceMs = 0;
+    private static long lastSaveFailedTime = 0;
+    private static String lastSaveError = "";
+    private static long lastCommsRequestMs = 0;
+    private static final Map<Integer, dev.devce.rocketnautics.content.sputnik.network.SputnikCommsStatusPayload.ChannelEntry> CLIENT_COMMS_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private record PinKey(int nodeId, String pinId) {}
+    private static final Set<PinKey> CONNECTED_INPUTS = new HashSet<>();
+    private static final Set<PinKey> CONNECTED_OUTPUTS = new HashSet<>();
+    private static final imgui.type.ImInt SCRATCH_INT = new imgui.type.ImInt();
     private static int currentSputnikId = 0;
+    private static BlockPos currentSessionPos = null;
+    private static boolean dirty = false;
+    private static float canvasContextSpawnX = 0.0f;
+    private static float canvasContextSpawnY = 0.0f;
+
+    public static boolean isDirty() {
+        return dirty;
+    }
+
+    public static void markDirty() {
+        dirty = true;
+    }
+
+    public static void onSaveResult(BlockPos pos, int sputnikId, boolean success, String message) {
+        if (currentSessionPos != null && pos != null && !currentSessionPos.equals(pos)) {
+            return;
+        }
+        savePending = false;
+        if (success) {
+            lastSavedTime = System.currentTimeMillis();
+            lastSaveFailedTime = 0;
+            lastSaveError = "";
+            dirty = false;
+        } else {
+            lastSaveFailedTime = System.currentTimeMillis();
+            lastSaveError = (message != null && !message.isBlank()) ? message : "Save rejected";
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) {
+                mc.player.displayClientMessage(
+                        net.minecraft.network.chat.Component.literal("[Sputnik] Save failed: " + lastSaveError)
+                                .withStyle(net.minecraft.ChatFormatting.RED), true);
+            }
+        }
+    }
+
+    public static void onCommsStatus(dev.devce.rocketnautics.content.sputnik.network.SputnikCommsStatusPayload payload) {
+        CLIENT_COMMS_CACHE.clear();
+        if (payload == null) return;
+        for (var entry : payload.channels()) {
+            CLIENT_COMMS_CACHE.put(entry.channel(), entry);
+        }
+    }
+
+    public static void resetSession() {
+        draggingNodeId = -1;
+        selectedNodeIds.clear();
+        hoveredNodeId = -1;
+        contextMenuNodeId = -1;
+        isBoxSelecting = false;
+        dragFromNodeId = -1;
+        dragFromPinId = null;
+        lastSavedTime = 0;
+        savePending = false;
+        savePendingSinceMs = 0;
+        lastSaveFailedTime = 0;
+        lastSaveError = "";
+        lastCommsRequestMs = 0;
+        CLIENT_COMMS_CACHE.clear();
+        currentSessionPos = null;
+        dirty = false;
+    }
 
     private SputnikNodeGraphPanel() {
     }
@@ -91,8 +163,21 @@ public final class SputnikNodeGraphPanel {
     public static void render(SputnikGraph graph, int sputnikId, BlockPos pos, SputnikBlockEntity blockEntity) {
         if (graph == null) return;
         currentSputnikId = sputnikId;
+        currentSessionPos = pos;
+        SputnikCustomTheme.get().flushIfDirty();
 
-        graph.evaluate(blockEntity);
+        CONNECTED_INPUTS.clear();
+        CONNECTED_OUTPUTS.clear();
+        for (SputnikLink link : graph.getLinks()) {
+            CONNECTED_OUTPUTS.add(new PinKey(link.getFromNodeId(), link.getFromPinId()));
+            CONNECTED_INPUTS.add(new PinKey(link.getToNodeId(), link.getToPinId()));
+        }
+
+        long nowMs = System.currentTimeMillis();
+        if (pos != null && nowMs - lastCommsRequestMs >= 500L) {
+            lastCommsRequestMs = nowMs;
+            PacketDistributor.sendToServer(new dev.devce.rocketnautics.content.sputnik.network.SputnikCommsRequestPayload(pos));
+        }
 
         ImGuiIO io = ImGui.getIO();
 
@@ -125,52 +210,56 @@ public final class SputnikNodeGraphPanel {
             graph.setZoom(1.0f);
         }
 
-        if (ImGui.begin("##SputnikGraphCanvas", windowFlags)) {
+        try {
+            if (ImGui.begin("##SputnikGraphCanvas", windowFlags)) {
 
-            renderMenuBar(graph, sputnikId, pos, io);
+                renderMenuBar(graph, sputnikId, pos, io);
 
-            ImDrawList drawList = ImGui.getWindowDrawList();
-            float canvasX = ImGui.getWindowPosX();
-            float canvasY = ImGui.getWindowPosY();
-            float canvasW = ImGui.getWindowWidth();
-            float canvasH = ImGui.getWindowHeight();
+                ImDrawList drawList = ImGui.getWindowDrawList();
+                float canvasX = ImGui.getWindowPosX();
+                float canvasY = ImGui.getWindowPosY();
+                float canvasW = ImGui.getWindowWidth();
+                float canvasH = ImGui.getWindowHeight();
 
-            handlePanning(graph, io);
+                handlePanning(graph, io);
 
-            handleMouseWheelZoom(graph, canvasX, canvasY, io);
-            zoom = graph.getZoom();
+                handleMouseWheelZoom(graph, canvasX, canvasY, io);
+                zoom = graph.getZoom();
 
-            drawGrid(drawList, canvasX, canvasY, canvasW, canvasH, graph.getPanX(), graph.getPanY(), zoom);
+                drawGrid(drawList, canvasX, canvasY, canvasW, canvasH, graph.getPanX(), graph.getPanY(), zoom);
 
-            float originX = canvasX + graph.getPanX();
-            float originY = canvasY + graph.getPanY();
+                float originX = canvasX + graph.getPanX();
+                float originY = canvasY + graph.getPanY();
 
-            updateMultiNodeDragging(graph, io, zoom);
+                updateMultiNodeDragging(graph, io, zoom);
 
-            ImGui.setWindowFontScale(zoom);
+                ImGui.setWindowFontScale(zoom);
+                try {
+                    drawLinks(drawList, graph, originX, originY, io, zoom);
 
-            drawLinks(drawList, graph, originX, originY, io, zoom);
+                    drawPendingLink(drawList, graph, originX, originY, io, zoom);
 
-            drawPendingLink(drawList, graph, originX, originY, io, zoom);
+                    drawNodes(drawList, graph, originX, originY, io, zoom);
+                } finally {
+                    ImGui.setWindowFontScale(1.0f);
+                }
 
-            drawNodes(drawList, graph, originX, originY, io, zoom);
+                handleBoxSelection(drawList, graph, originX, originY, io, zoom);
 
-            ImGui.setWindowFontScale(1.0f);
+                handleNodeContextMenu(graph);
 
-            handleBoxSelection(drawList, graph, originX, originY, io, zoom);
+                handleCanvasContextMenu(graph, originX, originY, io, zoom);
 
-            handleNodeContextMenu(graph);
-
-            handleCanvasContextMenu(graph, originX, originY, io, zoom);
-
-            if (!io.getWantTextInput()) {
-                if (ImGui.isKeyPressed(GLFW.GLFW_KEY_X) || ImGui.isKeyPressed(GLFW.GLFW_KEY_DELETE)) {
-                    deleteSelected(graph);
+                if (!io.getWantTextInput() && ImGui.isWindowFocused(imgui.flag.ImGuiFocusedFlags.RootAndChildWindows)) {
+                    if (ImGui.isKeyPressed(GLFW.GLFW_KEY_X) || ImGui.isKeyPressed(GLFW.GLFW_KEY_DELETE)) {
+                        deleteSelected(graph);
+                    }
                 }
             }
+        } finally {
+            ImGui.end();
+            ImGui.popStyleColor(2);
         }
-        ImGui.end();
-        ImGui.popStyleColor(2);
 
         SputnikCustomThemeEditor.render();
     }
@@ -184,7 +273,6 @@ public final class SputnikNodeGraphPanel {
         if (ImGui.beginMenu("File")) {
             if (ImGui.menuItem("Save Graph", "Ctrl+S")) {
                 saveGraphToServer(graph, sputnikId, pos);
-                lastSavedTime = System.currentTimeMillis();
             }
 
             if (isSingleplayer) {
@@ -196,16 +284,32 @@ public final class SputnikNodeGraphPanel {
             }
 
             if (ImGui.menuItem("Copy Graph JSON to Clipboard")) {
-                byte[] bytes = SputnikStorageManager.serializeToGzip(graph);
-                SputnikGraph copy = SputnikStorageManager.deserializeFromGzip(bytes);
-                ImGui.setClipboardText(SputnikStorageManager.serializeToGzip(copy).length + " bytes GZIP");
+                ImGui.setClipboardText(SputnikStorageManager.serializeToJson(graph));
+            }
+            if (ImGui.menuItem("Import Graph JSON from Clipboard")) {
+                String clip = ImGui.getClipboardText();
+                SputnikGraph imported = SputnikStorageManager.deserializeFromJsonStrict(clip);
+                if (imported != null && !imported.getNodes().isEmpty()) {
+                    graph.getNodes().clear();
+                    graph.getLinks().clear();
+                    graph.getNodes().addAll(imported.getNodes());
+                    graph.getLinks().addAll(imported.getLinks());
+                    graph.setNextNodeId(imported.getNextNodeId());
+                    graph.setPanX(imported.getPanX());
+                    graph.setPanY(imported.getPanY());
+                    graph.setZoom(imported.getZoom());
+                    selectedNodeIds.clear();
+                    dirty = true;
+                    saveGraphToServer(graph, sputnikId, pos);
+                }
             }
 
             ImGui.separator();
             if (ImGui.menuItem("Close & Save", "Esc")) {
-                saveGraphToServer(graph, sputnikId, pos);
                 if (mc.screen != null) {
                     mc.screen.onClose();
+                } else {
+                    saveGraphToServer(graph, sputnikId, pos);
                 }
             }
             ImGui.endMenu();
@@ -233,6 +337,7 @@ public final class SputnikNodeGraphPanel {
                 graph.getNodes().clear();
                 graph.getLinks().clear();
                 selectedNodeIds.clear();
+                dirty = true;
             }
             ImGui.endMenu();
         }
@@ -249,6 +354,7 @@ public final class SputnikNodeGraphPanel {
                             graph.addNode(node);
                             selectedNodeIds.clear();
                             selectedNodeIds.add(node.getId());
+                            dirty = true;
                         }
                     }
                     ImGui.endMenu();
@@ -265,7 +371,6 @@ public final class SputnikNodeGraphPanel {
             ImGui.separator();
             if (ImGui.menuItem("Force Server Sync")) {
                 saveGraphToServer(graph, sputnikId, pos);
-                lastSavedTime = System.currentTimeMillis();
             }
             ImGui.endMenu();
         }
@@ -301,11 +406,13 @@ public final class SputnikNodeGraphPanel {
         if (ImGui.beginMenu("Appearance")) {
             if (ImGui.menuItem("Modern (Blender)", null, themeMode == ThemeMode.NEW)) {
                 themeMode = ThemeMode.NEW;
+                ImGuiManager.getInstance().restoreDefaultTheme();
                 SputnikCustomTheme.get().activeTheme = "NEW";
                 SputnikCustomTheme.get().markDirty();
             }
             if (ImGui.menuItem("Oldschool (Classic)", null, themeMode == ThemeMode.OLDSCHOOL)) {
                 themeMode = ThemeMode.OLDSCHOOL;
+                ImGuiManager.getInstance().restoreDefaultTheme();
                 SputnikCustomTheme.get().activeTheme = "OLDSCHOOL";
                 SputnikCustomTheme.get().markDirty();
             }
@@ -321,10 +428,21 @@ public final class SputnikNodeGraphPanel {
             ImGui.endMenu();
         }
 
-        ImGui.sameLine(io.getDisplaySizeX() - 170.0f);
+        ImGui.sameLine(io.getDisplaySizeX() - 190.0f);
         ImGui.textDisabled(String.format(Locale.ROOT, "Zoom: %.0f%%", graph.getZoom() * 100.0f));
 
-        if (System.currentTimeMillis() - lastSavedTime < 2500) {
+        long nowStatus = System.currentTimeMillis();
+        if (savePending) {
+            ImGui.sameLine(io.getDisplaySizeX() - 105.0f);
+            if (nowStatus - savePendingSinceMs > 5000L) {
+                ImGui.textColored(1.0f, 0.35f, 0.35f, 1.0f, "[SAVE TIMEOUT]");
+            } else {
+                ImGui.textColored(1.0f, 0.85f, 0.35f, 1.0f, "[SAVING...]");
+            }
+        } else if (nowStatus - lastSaveFailedTime < 4000L) {
+            ImGui.sameLine(io.getDisplaySizeX() - 105.0f);
+            ImGui.textColored(1.0f, 0.35f, 0.35f, 1.0f, "[SAVE FAILED]");
+        } else if (nowStatus - lastSavedTime < 2500L) {
             ImGui.sameLine(io.getDisplaySizeX() - 80.0f);
             ImGui.textColored(0.4f, 1.0f, 0.4f, 1.0f, "[SAVED]");
         }
@@ -341,19 +459,43 @@ public final class SputnikNodeGraphPanel {
         }
     }
 
-    public static void saveGraphToServer(SputnikGraph graph, int sputnikId, BlockPos pos) {
-        if (pos == null || graph == null) return;
+    public static boolean saveGraphToServer(SputnikGraph graph, int sputnikId, BlockPos pos) {
+        if (pos == null || graph == null) return false;
+        String limitError = SputnikStorageManager.validateGraphLimits(graph);
+        if (limitError != null) {
+            lastSaveFailedTime = System.currentTimeMillis();
+            lastSaveError = limitError;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) {
+                mc.player.displayClientMessage(
+                        net.minecraft.network.chat.Component.literal("[Sputnik] Cannot save: " + limitError + ".")
+                                .withStyle(net.minecraft.ChatFormatting.RED), true);
+            }
+            return false;
+        }
         byte[] bytes = SputnikStorageManager.serializeToGzip(graph);
+        if (bytes.length == 0 || bytes.length > SputnikStorageManager.MAX_COMPRESSED_BYTES) {
+            lastSaveFailedTime = System.currentTimeMillis();
+            lastSaveError = "Exceeds " + (SputnikStorageManager.MAX_COMPRESSED_BYTES / 1024) + " KB limit";
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) {
+                mc.player.displayClientMessage(
+                        net.minecraft.network.chat.Component.literal("[Sputnik] Graph exceeds max save size ("
+                                + (SputnikStorageManager.MAX_COMPRESSED_BYTES / 1024) + " KB).").withStyle(net.minecraft.ChatFormatting.RED), true);
+            }
+            return false;
+        }
+        savePending = true;
+        savePendingSinceMs = System.currentTimeMillis();
+        lastSaveFailedTime = 0;
         PacketDistributor.sendToServer(new SputnikSaveGraphPayload(pos, sputnikId, bytes));
+        return true;
     }
 
     public static void duplicateSelected(SputnikGraph graph) {
         if (graph == null) return;
 
         Set<Integer> targets = new HashSet<>(selectedNodeIds);
-        if (targets.isEmpty() && hoveredNodeId != -1) {
-            targets.add(hoveredNodeId);
-        }
         if (targets.isEmpty()) return;
 
         Map<Integer, SputnikNode> oldToNew = new HashMap<>();
@@ -383,19 +525,17 @@ public final class SputnikNodeGraphPanel {
 
         selectedNodeIds.clear();
         selectedNodeIds.addAll(newSelection);
+        dirty = true;
     }
 
     public static void deleteSelected(SputnikGraph graph) {
-        if (graph == null) return;
-        Set<Integer> targets = new HashSet<>(selectedNodeIds);
-        if (targets.isEmpty() && hoveredNodeId != -1) {
-            targets.add(hoveredNodeId);
-        }
-        for (int id : targets) {
+        if (graph == null || selectedNodeIds.isEmpty()) return;
+        for (int id : new ArrayList<>(selectedNodeIds)) {
             graph.removeNode(id);
         }
         selectedNodeIds.clear();
         draggingNodeId = -1;
+        dirty = true;
     }
 
     public static void selectAll(SputnikGraph graph) {
@@ -408,7 +548,9 @@ public final class SputnikNodeGraphPanel {
 
     private static void disconnectSelectedWires(SputnikGraph graph) {
         if (graph == null || selectedNodeIds.isEmpty()) return;
-        graph.getLinks().removeIf(l -> selectedNodeIds.contains(l.getFromNodeId()) || selectedNodeIds.contains(l.getToNodeId()));
+        if (graph.getLinks().removeIf(l -> selectedNodeIds.contains(l.getFromNodeId()) || selectedNodeIds.contains(l.getToNodeId()))) {
+            dirty = true;
+        }
     }
 
     private static void resetToDefaultGraph(SputnikGraph graph) {
@@ -418,10 +560,12 @@ public final class SputnikNodeGraphPanel {
         for (SputnikNode n : def.getNodes()) graph.addNode(n);
         for (SputnikLink l : def.getLinks()) graph.getLinks().add(l);
         selectedNodeIds.clear();
+        dirty = true;
     }
 
     private static void handlePanning(SputnikGraph graph, ImGuiIO io) {
         if (draggingNodeId != -1 || dragFromNodeId != -1 || isBoxSelecting) return;
+        if (ImGui.isPopupOpen("", imgui.flag.ImGuiPopupFlags.AnyPopupId)) return;
 
         if (ImGui.isWindowHovered() && !ImGui.isAnyItemActive()) {
             if (ImGui.isMouseDragging(ImGuiMouseButton.Middle, 0.0f)
@@ -433,6 +577,7 @@ public final class SputnikNodeGraphPanel {
     }
 
     private static void handleMouseWheelZoom(SputnikGraph graph, float canvasX, float canvasY, ImGuiIO io) {
+        if (!ImGui.isWindowHovered() || ImGui.isPopupOpen("", imgui.flag.ImGuiPopupFlags.AnyPopupId)) return;
         float wheel = io.getMouseWheel();
         if (Math.abs(wheel) < 0.01f) return;
 
@@ -443,7 +588,7 @@ public final class SputnikNodeGraphPanel {
         float originX = canvasX + graph.getPanX();
         float originY = canvasY + graph.getPanY();
 
-        if (!io.getKeyCtrl()) {
+        if (!io.getKeyCtrl() && zoom >= 0.55f && !io.getWantTextInput() && !ImGui.isAnyItemActive()) {
             for (SputnikNode node : graph.getNodes()) {
                 if (!"constant_number".equals(node.getTypeId())) continue;
 
@@ -453,10 +598,13 @@ public final class SputnikNodeGraphPanel {
                 if (isWidgetArea(node, nx, ny, headerH, mx, my, zoom)) {
                     double step = io.getKeyShift() ? 0.1 : 1.0;
                     node.setCustomNumber(node.getCustomNumber() + wheel * step);
+                    dirty = true;
                     return;
                 }
             }
         }
+
+        if (ImGui.isAnyItemHovered() || ImGui.isAnyItemActive()) return;
 
         float zoomFactor = wheel > 0 ? 1.12f : (1.0f / 1.12f);
         float newZoom = Math.max(0.3f, Math.min(2.5f, zoom * zoomFactor));
@@ -481,7 +629,13 @@ public final class SputnikNodeGraphPanel {
         float my = io.getMousePosY();
 
         if (ImGui.isMouseClicked(ImGuiMouseButton.Left)) {
-            if (my > 28.0f && !isMouseOverAnyNode(graph, originX, originY, mx, my, zoom) && draggingNodeId == -1 && dragFromNodeId == -1) {
+            float menuBarBottom = ImGui.getWindowPosY() + ImGui.getFrameHeight();
+            if (ImGui.isWindowHovered()
+                    && !ImGui.isPopupOpen("", imgui.flag.ImGuiPopupFlags.AnyPopupId)
+                    && !ImGui.isAnyItemHovered()
+                    && my > menuBarBottom
+                    && !isMouseOverAnyNode(graph, originX, originY, mx, my, zoom)
+                    && draggingNodeId == -1 && dragFromNodeId == -1) {
                 isBoxSelecting = true;
                 boxSelectStartX = mx;
                 boxSelectStartY = my;
@@ -538,6 +692,9 @@ public final class SputnikNodeGraphPanel {
                 float deltaX = (mx - lastMouseX) / zoom;
                 float deltaY = (my - lastMouseY) / zoom;
 
+                if (Math.abs(deltaX) > 1e-4f || Math.abs(deltaY) > 1e-4f) {
+                    dirty = true;
+                }
                 for (int id : selectedNodeIds) {
                     SputnikNode node = graph.findNode(id);
                     if (node != null) {
@@ -696,6 +853,7 @@ public final class SputnikNodeGraphPanel {
 
         if (linkToCut != null) {
             graph.getLinks().remove(linkToCut);
+            dirty = true;
         }
     }
 
@@ -752,6 +910,11 @@ public final class SputnikNodeGraphPanel {
         hoveredNodeId = -1;
         int nodeToDeleteWithMMB = -1;
 
+        boolean canInteract = ImGui.isWindowHovered() && !ImGui.isPopupOpen("", imgui.flag.ImGuiPopupFlags.AnyPopupId);
+        boolean topHitClaimed = false;
+        boolean pinClaimed = false;
+
+        // Pass 1 (front-to-back): hit-testing & interaction so the topmost visual node wins
         for (int i = nodes.size() - 1; i >= 0; i--) {
             SputnikNode node = nodes.get(i);
             float nx = originX + node.getX() * zoom;
@@ -759,14 +922,21 @@ public final class SputnikNodeGraphPanel {
             float nw = node.getWidth() * zoom;
             float nh = node.getHeight() * zoom;
             float headerH = ((themeMode == ThemeMode.OLDSCHOOL) ? 18.0f : ((themeMode == ThemeMode.CUSTOM) ? SputnikCustomTheme.get().nodeHeaderHeight : 24.0f)) * zoom;
-            float cornerRadius = ((themeMode == ThemeMode.OLDSCHOOL) ? 0.0f : ((themeMode == ThemeMode.CUSTOM) ? SputnikCustomTheme.get().nodeRounding : 6.0f)) * zoom;
 
-            boolean hovered = mouseX >= nx && mouseX <= nx + nw && mouseY >= ny && mouseY <= ny + nh;
-            if (hovered && hoveredNodeId == -1) {
+            boolean inside = mouseX >= nx && mouseX <= nx + nw && mouseY >= ny && mouseY <= ny + nh;
+            boolean hovered = canInteract && !topHitClaimed && inside;
+            if (hovered) {
+                topHitClaimed = true;
                 hoveredNodeId = node.getId();
             }
 
-            boolean pinInteracted = handlePinInteractions(graph, node, originX, originY, mouseX, mouseY, zoom);
+            boolean pinInteracted = false;
+            if (canInteract && !pinClaimed && (hovered || !topHitClaimed)) {
+                pinInteracted = handlePinInteractions(graph, node, originX, originY, mouseX, mouseY, zoom);
+                if (pinInteracted) {
+                    pinClaimed = true;
+                }
+            }
             boolean widgetInteracted = isWidgetArea(node, nx, ny, headerH, mouseX, mouseY, zoom);
 
             if (hovered) {
@@ -797,7 +967,19 @@ public final class SputnikNodeGraphPanel {
                     }
                 }
             }
+        }
 
+        // Pass 2 (back-to-front): draw so the last element in nodes renders on top
+        for (int i = 0; i < nodes.size(); i++) {
+            SputnikNode node = nodes.get(i);
+            float nx = originX + node.getX() * zoom;
+            float ny = originY + node.getY() * zoom;
+            float nw = node.getWidth() * zoom;
+            float nh = node.getHeight() * zoom;
+            float headerH = ((themeMode == ThemeMode.OLDSCHOOL) ? 18.0f : ((themeMode == ThemeMode.CUSTOM) ? SputnikCustomTheme.get().nodeHeaderHeight : 24.0f)) * zoom;
+            float cornerRadius = ((themeMode == ThemeMode.OLDSCHOOL) ? 0.0f : ((themeMode == ThemeMode.CUSTOM) ? SputnikCustomTheme.get().nodeRounding : 6.0f)) * zoom;
+
+            boolean hovered = (node.getId() == hoveredNodeId);
             boolean isSelected = selectedNodeIds.contains(node.getId());
 
             if (themeMode == ThemeMode.CUSTOM) {
@@ -970,6 +1152,7 @@ public final class SputnikNodeGraphPanel {
                     ImDouble val = new ImDouble(node.getCustomNumber());
                     if (ImGui.inputDouble("##num_" + node.getId(), val, 0.0, 0.0, "%.3f")) {
                         node.setCustomNumber(val.get());
+                        dirty = true;
                     }
                     ImGui.popItemWidth();
                 } else {
@@ -989,6 +1172,7 @@ public final class SputnikNodeGraphPanel {
                     ImString imStr = new ImString(node.getCustomString(), 256);
                     if (ImGui.inputText("##str_" + node.getId(), imStr)) {
                         node.setCustomString(imStr.get());
+                        dirty = true;
                     }
                     ImGui.popItemWidth();
                 } else {
@@ -1011,6 +1195,7 @@ public final class SputnikNodeGraphPanel {
                     ImGui.pushStyleColor(imgui.flag.ImGuiCol.Button, col);
                     if (ImGui.button((b ? "TRUE" : "FALSE") + "##bool_" + node.getId(), boxW, boxH)) {
                         node.setCustomNumber(b ? 0.0 : 1.0);
+                        dirty = true;
                     }
                     ImGui.popStyleColor();
                 } else {
@@ -1027,7 +1212,8 @@ public final class SputnikNodeGraphPanel {
                 drawList.addRectFilled(lcdX, lcdY, lcdX + lcdW, lcdY + lcdH, ImColor.rgba(10, 16, 14, 255), rounding);
                 drawList.addRect(lcdX, lcdY, lcdX + lcdW, lcdY + lcdH, ImColor.rgba(25, 55, 45, 255), rounding);
 
-                String val = node.getCustomString();
+                Object runtimeDisplay = node.getRuntimeValues().get("display_value");
+                String val = runtimeDisplay != null ? runtimeDisplay.toString() : node.getCustomString();
                 if (val == null || val.isEmpty() || "---".equals(val)) {
                     drawList.addText(lcdX + 8.0f * zoom, lcdY + 5.0f * zoom, ImColor.rgba(110, 125, 120, 180), "[ NO INPUT ]");
                 } else {
@@ -1047,29 +1233,44 @@ public final class SputnikNodeGraphPanel {
                     imgui.type.ImInt linkId = new imgui.type.ImInt((int) Math.round(node.getCustomNumber()));
                     if (ImGui.inputInt("##link_" + node.getId(), linkId, 0, 0)) {
                         node.setCustomNumber(Math.max(1, linkId.get()));
+                        dirty = true;
                     }
                     ImGui.popItemWidth();
                 } else {
                     drawList.addText(inputX + 2.0f * zoom, topY + 2.0f * zoom, 0xFFFFFFFF, "#" + (int) Math.round(node.getCustomNumber()));
                 }
 
-                // Draw status badge on the right
+                // Draw status badge on the right (use time-aware local server state in SP, neutral badge on remote MP)
                 int id = (int) Math.round(node.getCustomNumber());
-                boolean isReceiver = dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.isReceiver(id);
-                int sig = isReceiver
-                        ? dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.getTransmittedSignal(id)
-                        : dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.getReceivedSignal(id);
-                String status = (isReceiver ? "RX: " : "TX: ") + sig + "/15";
+                Minecraft mc = Minecraft.getInstance();
+                boolean localServer = mc.isLocalServer() && mc.level != null;
+                boolean isReceiver = localServer && dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.isReceiver(id);
+                String status;
+                int badgeBg;
+                int badgeBorder;
+                int textColor;
+                if (localServer) {
+                    long gameTime = mc.level.getGameTime();
+                    int sig = isReceiver
+                            ? dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.getTransmittedSignal(id, gameTime)
+                            : dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.getReceivedSignal(id);
+                    status = (isReceiver ? "RX: " : "TX: ") + sig + "/15";
+                    badgeBg = isReceiver ? ImColor.rgba(20, 60, 35, 200) : ImColor.rgba(65, 45, 15, 200);
+                    badgeBorder = isReceiver ? ImColor.rgba(50, 180, 90, 220) : ImColor.rgba(200, 140, 40, 220);
+                    textColor = isReceiver ? ImColor.rgb(100, 240, 140) : ImColor.rgb(255, 200, 80);
+                } else {
+                    status = "LINK #" + id;
+                    badgeBg = ImColor.rgba(40, 42, 48, 180);
+                    badgeBorder = ImColor.rgba(70, 75, 85, 200);
+                    textColor = ImColor.rgb(150, 155, 165);
+                }
 
                 float badgeX = nx + 98.0f * zoom;
                 float badgeW = nw - 108.0f * zoom;
                 float rounding = isOld ? 0.0f : 4.0f * zoom;
-                drawList.addRectFilled(badgeX, topY, badgeX + badgeW, topY + 20.0f * zoom,
-                        isReceiver ? ImColor.rgba(20, 60, 35, 200) : ImColor.rgba(65, 45, 15, 200), rounding);
-                drawList.addRect(badgeX, topY, badgeX + badgeW, topY + 20.0f * zoom,
-                        isReceiver ? ImColor.rgba(50, 180, 90, 220) : ImColor.rgba(200, 140, 40, 220), rounding);
-                drawList.addText(badgeX + 6.0f * zoom, topY + 2.0f * zoom,
-                        isReceiver ? ImColor.rgb(100, 240, 140) : ImColor.rgb(255, 200, 80), status);
+                drawList.addRectFilled(badgeX, topY, badgeX + badgeW, topY + 20.0f * zoom, badgeBg, rounding);
+                drawList.addRect(badgeX, topY, badgeX + badgeW, topY + 20.0f * zoom, badgeBorder, rounding);
+                drawList.addText(badgeX + 6.0f * zoom, topY + 2.0f * zoom, textColor, status);
 
                 // Subtle divider line between settings and pins
                 float divY = topY + 24.0f * zoom;
@@ -1087,6 +1288,7 @@ public final class SputnikNodeGraphPanel {
                     imgui.type.ImInt chVal = new imgui.type.ImInt((int) Math.round(node.getCustomNumber()));
                     if (ImGui.inputInt("##ch_" + node.getId(), chVal, 0, 0)) {
                         node.setCustomNumber(Math.max(1, chVal.get()));
+                        dirty = true;
                     }
                     ImGui.popItemWidth();
                 } else {
@@ -1094,19 +1296,19 @@ public final class SputnikNodeGraphPanel {
                 }
 
                 int ch = (int) Math.round(node.getCustomNumber());
-                var packet = dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.peek(ch);
                 String status;
                 int badgeBg;
                 int badgeBorder;
                 int textColor;
+                var packet = CLIENT_COMMS_CACHE.get(ch);
                 if (packet != null) {
-                    if (packet.senderSputnikId == currentSputnikId) {
-                        status = String.format(Locale.ROOT, "TX: %.1f", packet.data);
+                    if (packet.senderSputnikId() == currentSputnikId) {
+                        status = String.format(Locale.ROOT, "TX: %.1f", packet.data());
                         badgeBg = ImColor.rgba(20, 45, 65, 200);
                         badgeBorder = ImColor.rgba(40, 120, 180, 220);
                         textColor = ImColor.rgb(95, 185, 255);
                     } else {
-                        status = String.format(Locale.ROOT, "RX #%d: %.1f", packet.senderSputnikId, packet.data);
+                        status = String.format(Locale.ROOT, "RX #%d: %.1f", packet.senderSputnikId(), packet.data());
                         badgeBg = ImColor.rgba(20, 60, 35, 200);
                         badgeBorder = ImColor.rgba(50, 180, 90, 220);
                         textColor = ImColor.rgb(100, 240, 140);
@@ -1137,9 +1339,10 @@ public final class SputnikNodeGraphPanel {
                 if (zoom >= 0.55f) {
                     ImGui.setCursorScreenPos(inputX, topY);
                     ImGui.pushItemWidth(inputW);
-                    imgui.type.ImInt engId = new imgui.type.ImInt((int) Math.round(node.getCustomNumber()));
-                    if (ImGui.inputInt("##eng_" + node.getId(), engId, 0, 0)) {
-                        node.setCustomNumber(Math.max(0, engId.get()));
+                    SCRATCH_INT.set((int) Math.round(node.getCustomNumber()));
+                    if (ImGui.inputInt("##eng_" + node.getId(), SCRATCH_INT, 0, 0)) {
+                        node.setCustomNumber(Math.max(0, SCRATCH_INT.get()));
+                        dirty = true;
                     }
                     ImGui.popItemWidth();
                 } else {
@@ -1152,34 +1355,6 @@ public final class SputnikNodeGraphPanel {
                 int badgeBorder = ImColor.rgba(70, 75, 85, 200);
                 int textColor = ImColor.rgb(150, 155, 165);
 
-                Minecraft mc = Minecraft.getInstance();
-                if (mc.getSingleplayerServer() != null) {
-                    for (net.minecraft.server.level.ServerLevel sl : mc.getSingleplayerServer().getAllLevels()) {
-                        dev.devce.rocketnautics.api.peripherals.IPeripheral p =
-                                dev.devce.rocketnautics.api.peripherals.PeripheralRegistry.getPeripheralById(sl, id);
-                        if (p != null) {
-                            String type = p.getPeripheralType().toUpperCase(Locale.ROOT);
-                            boolean active = p.readValue("active") > 0.5;
-                            status = type + (active ? " [ON]" : " [OFF]");
-                            badgeBg = active ? ImColor.rgba(20, 60, 35, 200) : ImColor.rgba(50, 35, 20, 200);
-                            badgeBorder = active ? ImColor.rgba(50, 180, 90, 220) : ImColor.rgba(180, 100, 40, 220);
-                            textColor = active ? ImColor.rgb(100, 240, 140) : ImColor.rgb(240, 160, 80);
-                            break;
-                        }
-                    }
-                } else if (mc.level != null) {
-                    dev.devce.rocketnautics.api.peripherals.IPeripheral p =
-                            dev.devce.rocketnautics.api.peripherals.PeripheralRegistry.getPeripheralById(mc.level, id);
-                    if (p != null) {
-                        String type = p.getPeripheralType().toUpperCase(Locale.ROOT);
-                        boolean active = p.readValue("active") > 0.5;
-                        status = type + (active ? " [ON]" : " [OFF]");
-                        badgeBg = active ? ImColor.rgba(20, 60, 35, 200) : ImColor.rgba(50, 35, 20, 200);
-                        badgeBorder = active ? ImColor.rgba(50, 180, 90, 220) : ImColor.rgba(180, 100, 40, 220);
-                        textColor = active ? ImColor.rgb(100, 240, 140) : ImColor.rgb(240, 160, 80);
-                    }
-                }
-
                 float badgeX = nx + 84.0f * zoom;
                 float badgeW = nw - 92.0f * zoom;
                 float rounding = isOld ? 0.0f : 4.0f * zoom;
@@ -1189,14 +1364,8 @@ public final class SputnikNodeGraphPanel {
                 float maxTextW = badgeW - 10.0f * zoom;
                 String displayStatus = status;
                 if (status.length() * 7.2f * zoom > maxTextW) {
-                    if (status.endsWith(" [ON]") || status.endsWith(" [OFF]")) {
-                        String suffix = status.substring(status.length() - 6);
-                        int avail = Math.max(1, (int) Math.floor((maxTextW - 6 * 7.2f * zoom - 3 * 7.2f * zoom) / (7.2f * zoom)));
-                        displayStatus = status.substring(0, Math.min(avail, status.length() - 6)) + "..." + suffix;
-                    } else {
-                        int maxChars = Math.max(4, (int) Math.floor((maxTextW - 3 * 7.2f * zoom) / (7.2f * zoom)));
-                        displayStatus = status.substring(0, Math.min(maxChars, status.length())) + "...";
-                    }
+                    int maxChars = Math.max(4, (int) Math.floor((maxTextW - 3 * 7.2f * zoom) / (7.2f * zoom)));
+                    displayStatus = status.substring(0, Math.min(maxChars, status.length())) + "...";
                 }
                 drawList.addText(badgeX + 5.0f * zoom, topY + 2.0f * zoom, textColor, displayStatus);
 
@@ -1264,6 +1433,7 @@ public final class SputnikNodeGraphPanel {
                 interacted = true;
                 if (ImGui.isMouseClicked(ImGuiMouseButton.Right) || ImGui.isMouseClicked(ImGuiMouseButton.Middle)) {
                     graph.removeLinksTo(node.getId(), pin.getId());
+                    dirty = true;
                 }
             }
         }
@@ -1286,6 +1456,7 @@ public final class SputnikNodeGraphPanel {
                 }
                 if (ImGui.isMouseClicked(ImGuiMouseButton.Right) || ImGui.isMouseClicked(ImGuiMouseButton.Middle)) {
                     graph.removeLinksFrom(node.getId(), pin.getId());
+                    dirty = true;
                 }
             }
         }
@@ -1398,17 +1569,11 @@ public final class SputnikNodeGraphPanel {
     }
 
     private static boolean isInputConnected(SputnikGraph graph, int nodeId, String pinId) {
-        for (SputnikLink l : graph.getLinks()) {
-            if (l.getToNodeId() == nodeId && l.getToPinId().equals(pinId)) return true;
-        }
-        return false;
+        return CONNECTED_INPUTS.contains(new PinKey(nodeId, pinId));
     }
 
     private static boolean isOutputConnected(SputnikGraph graph, int nodeId, String pinId) {
-        for (SputnikLink l : graph.getLinks()) {
-            if (l.getFromNodeId() == nodeId && l.getFromPinId().equals(pinId)) return true;
-        }
-        return false;
+        return CONNECTED_OUTPUTS.contains(new PinKey(nodeId, pinId));
     }
 
     private static void checkLinkDrop(SputnikGraph graph, float originX, float originY, float mx, float my, float zoom) {
@@ -1422,7 +1587,11 @@ public final class SputnikNodeGraphPanel {
                 ImVec2 pos = getPinPos(targetNode, pin.getId(), originX, originY, zoom);
                 float distSq = (mx - pos.x) * (mx - pos.x) + (my - pos.y) * (my - pos.y);
                 if (distSq <= hitDistSq) {
+                    int before = graph.getLinks().size();
                     graph.addLink(dragFromNodeId, dragFromPinId, targetNode.getId(), pin.getId());
+                    if (graph.getLinks().size() != before) {
+                        dirty = true;
+                    }
                     return;
                 }
             }
@@ -1476,13 +1645,22 @@ public final class SputnikNodeGraphPanel {
     }
 
     private static void handleCanvasContextMenu(SputnikGraph graph, float originX, float originY, ImGuiIO io, float zoom) {
-        if (ImGui.isMouseClicked(ImGuiMouseButton.Right) && !isMouseOverAnyNode(graph, originX, originY, io.getMousePosX(), io.getMousePosY(), zoom) && !isBoxSelecting) {
-            ImGui.openPopup("CanvasContextMenu");
+        if (ImGui.isWindowHovered()
+                && ImGui.isMouseReleased(ImGuiMouseButton.Right)
+                && !isMouseOverAnyNode(graph, originX, originY, io.getMousePosX(), io.getMousePosY(), zoom)
+                && !isBoxSelecting) {
+            float dragDx = ImGui.getMouseDragDeltaX(ImGuiMouseButton.Right, 0.0f);
+            float dragDy = ImGui.getMouseDragDeltaY(ImGuiMouseButton.Right, 0.0f);
+            if (dragDx * dragDx + dragDy * dragDy < 25.0f) {
+                canvasContextSpawnX = (io.getMousePosX() - originX) / zoom;
+                canvasContextSpawnY = (io.getMousePosY() - originY) / zoom;
+                ImGui.openPopup("CanvasContextMenu");
+            }
         }
 
         if (ImGui.beginPopup("CanvasContextMenu")) {
-            float spawnX = (io.getMousePosX() - originX) / zoom;
-            float spawnY = (io.getMousePosY() - originY) / zoom;
+            float spawnX = canvasContextSpawnX;
+            float spawnY = canvasContextSpawnY;
 
             ImGui.textColored(0.4f, 0.8f, 1.0f, 1.0f, "Create Cosmonautics Nodes");
             ImGui.separator();
@@ -1499,6 +1677,7 @@ public final class SputnikNodeGraphPanel {
                             graph.addNode(node);
                             selectedNodeIds.clear();
                             selectedNodeIds.add(node.getId());
+                            dirty = true;
                         }
                     }
                     ImGui.endMenu();
@@ -1521,6 +1700,7 @@ public final class SputnikNodeGraphPanel {
                 graph.getNodes().clear();
                 graph.getLinks().clear();
                 selectedNodeIds.clear();
+                dirty = true;
             }
 
             ImGui.endPopup();

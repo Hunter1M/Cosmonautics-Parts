@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=down": {
+      "model": "rocketnautics:block/forcefield_projector",
+      "x": 180
+    },
+    "facing=up": {
+      "model": "rocketnautics:block/forcefield_projector"
+    },
+    "facing=north": {
+      "model": "rocketnautics:block/forcefield_projector",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "rocketnautics:block/forcefield_projector",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "rocketnautics:block/forcefield_projector",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "rocketnautics:block/forcefield_projector",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

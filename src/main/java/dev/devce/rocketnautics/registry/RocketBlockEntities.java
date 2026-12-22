@@ -111,17 +111,110 @@ public class RocketBlockEntities {
                         .blockEntity("energy_tank", dev.devce.rocketnautics.content.blocks.energy_tank.EnergyTankBlockEntity::new)
                         .validBlocks(RocketBlocks.ENERGY_TANK).register();
 
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.rcs_tank.RCSTankBlockEntity> RCS_TANK = REGISTRATE
+                        .blockEntity("rcs_tank", dev.devce.rocketnautics.content.blocks.rcs_tank.RCSTankBlockEntity::new)
+                        .validBlocks(RocketBlocks.RCS_TANK).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.charge_pad.GasChargePadBlockEntity> GAS_CHARGE_PAD = REGISTRATE
+                        .blockEntity("gas_charge_pad", dev.devce.rocketnautics.content.blocks.charge_pad.GasChargePadBlockEntity::new)
+                        .validBlocks(RocketBlocks.GAS_CHARGE_PAD).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldProjectorBlockEntity> FORCEFIELD_PROJECTOR = REGISTRATE
+                        .blockEntity("forcefield_projector", dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldProjectorBlockEntity::new)
+                        .validBlocks(RocketBlocks.FORCEFIELD_PROJECTOR).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.landing_pad.LandingPadBlockEntity> LANDING_PAD = REGISTRATE
+                        .blockEntity("landing_pad", dev.devce.rocketnautics.content.blocks.landing_pad.LandingPadBlockEntity::new)
+                        .validBlocks(RocketBlocks.LANDING_PAD).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.umbilical.FuelingUmbilicalBlockEntity> FUELING_UMBILICAL = REGISTRATE
+                        .blockEntity("fueling_umbilical", dev.devce.rocketnautics.content.blocks.umbilical.FuelingUmbilicalBlockEntity::new)
+                        .validBlocks(RocketBlocks.FUELING_UMBILICAL).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.monitoring.MonitoringStationBlockEntity> MONITORING_STATION = REGISTRATE
+                        .blockEntity("monitoring_station", dev.devce.rocketnautics.content.blocks.monitoring.MonitoringStationBlockEntity::new)
+                        .validBlocks(RocketBlocks.MONITORING_STATION).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.docking.DockingPortBlockEntity> DOCKING_PORT = REGISTRATE
+                        .blockEntity("docking_port", dev.devce.rocketnautics.content.blocks.docking.DockingPortBlockEntity::new)
+                        .validBlocks(RocketBlocks.DOCKING_PORT).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.pressurized_tank.PressurizedTankBlockEntity> PRESSURIZED_TANK = REGISTRATE
+                        .blockEntity("pressurized_tank", dev.devce.rocketnautics.content.blocks.pressurized_tank.PressurizedTankBlockEntity::new)
+                        .validBlocks(RocketBlocks.PRESSURIZED_TANK).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlockEntity> NUCLEAR_THRUSTER = REGISTRATE
+                        .blockEntity("nuclear_thruster", dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlockEntity::new)
+                        .validBlocks(RocketBlocks.NUCLEAR_THRUSTER).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.holo.HoloPlanetSelectorBlockEntity> HOLO_PLANET_SELECTOR = REGISTRATE
+                        .blockEntity("holo_planet_selector", dev.devce.rocketnautics.content.blocks.holo.HoloPlanetSelectorBlockEntity::new)
+                        .validBlocks(RocketBlocks.HOLO_PLANET_SELECTOR)
+                        .renderer(() -> dev.devce.rocketnautics.client.render.HoloPlanetSelectorRenderer::new)
+                        .register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.microwave.MicrowaveTransmitterBlockEntity> MICROWAVE_TRANSMITTER = REGISTRATE
+                        .blockEntity("microwave_transmitter", dev.devce.rocketnautics.content.blocks.microwave.MicrowaveTransmitterBlockEntity::new)
+                        .validBlocks(RocketBlocks.MICROWAVE_TRANSMITTER).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.microwave.MicrowaveReceiverBlockEntity> MICROWAVE_RECEIVER = REGISTRATE
+                        .blockEntity("microwave_receiver", dev.devce.rocketnautics.content.blocks.microwave.MicrowaveReceiverBlockEntity::new)
+                        .validBlocks(RocketBlocks.MICROWAVE_RECEIVER).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.laser_drill.OrbitalLaserDrillBlockEntity> ORBITAL_LASER_DRILL = REGISTRATE
+                        .blockEntity("orbital_laser_drill", dev.devce.rocketnautics.content.blocks.laser_drill.OrbitalLaserDrillBlockEntity::new)
+                        .validBlocks(RocketBlocks.ORBITAL_LASER_DRILL)
+                        .renderer(() -> dev.devce.rocketnautics.client.render.OrbitalLaserDrillRenderer::new)
+                        .register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.railgun.CargoRailgunBlockEntity> CARGO_RAILGUN = REGISTRATE
+                        .blockEntity("cargo_railgun", dev.devce.rocketnautics.content.blocks.railgun.CargoRailgunBlockEntity::new)
+                        .validBlocks(RocketBlocks.CARGO_RAILGUN).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.gravity.GravityControllerBlockEntity> GRAVITY_CONTROLLER = REGISTRATE
+                        .blockEntity("gravity_controller", dev.devce.rocketnautics.content.blocks.gravity.GravityControllerBlockEntity::new)
+                        .validBlocks(RocketBlocks.GRAVITY_CONTROLLER).register();
+
+        public static final BlockEntityEntry<dev.devce.rocketnautics.content.blocks.atmosphere.AtmosphereDetectorBlockEntity> ATMOSPHERE_DETECTOR = REGISTRATE
+                        .blockEntity("atmosphere_detector", dev.devce.rocketnautics.content.blocks.atmosphere.AtmosphereDetectorBlockEntity::new)
+                        .validBlocks(RocketBlocks.ATMOSPHERE_DETECTOR).register();
+
         public static void register(IEventBus eventBus) {
                 eventBus.addListener(RocketBlockEntities::registerCapabilities);
         }
 
         private static void registerCapabilities(RegisterCapabilitiesEvent event) {
+                event.registerItem(Capabilities.EnergyStorage.ITEM,
+                        (stack, ctx) -> new net.neoforged.neoforge.energy.ComponentEnergyStorage(
+                                stack,
+                                RocketDataComponents.STORED_ENERGY,
+                                dev.devce.rocketnautics.content.items.MiningLaserItem.ENERGY_CAPACITY,
+                                dev.devce.rocketnautics.content.items.MiningLaserItem.ENERGY_MAX_RECEIVE,
+                                0),
+                        RocketItems.MINING_LASER.get());
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, ORBITAL_LASER_DRILL.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, ORBITAL_LASER_DRILL.get(), (be, side) -> be.getItemHandler(side));
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, CARGO_RAILGUN.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, CARGO_RAILGUN.get(), (be, side) -> be.getItemHandler(side));
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, GRAVITY_CONTROLLER.get(), (be, side) -> be.getEnergyStorage(side));
                 event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, SOLAR_PANEL.get(), (be, side) -> be.getEnergyStorage(side));
                 event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, ION_ENGINE.get(), (be, side) -> be.getEnergyStorage(side));
                 event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, COPPER_WIRE.get(), (be, side) -> be.getEnergyStorage(side));
                 event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, GYRODYNE.get(), (be, side) -> be.getEnergyStorage(side));
                 event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, SPUTNIK.get(), (be, side) -> be.getEnergyStorage(side));
                 event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, ENERGY_TANK.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, RCS_TANK.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, RCS_TANK.get(), (be, side) -> be.getFluidHandler(side));
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, GAS_CHARGE_PAD.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, GAS_CHARGE_PAD.get(), (be, side) -> be.getFluidHandler(side));
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, FORCEFIELD_PROJECTOR.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, FUELING_UMBILICAL.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, FUELING_UMBILICAL.get(), (be, side) -> be.getFluidHandler(side));
+                event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, PRESSURIZED_TANK.get(), (be, side) -> be.getFluidHandler(side));
+                event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, NUCLEAR_THRUSTER.get(), (be, side) -> be.propellantTank);
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, MICROWAVE_TRANSMITTER.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, MICROWAVE_RECEIVER.get(), (be, side) -> be.getEnergyStorage(side));
+                event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, RCS_THRUSTER.get(), (be, side) -> be.propellantTank);
                 event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, ROCKET_THRUSTER.get(), (be, side) -> be.fuelTank);
                 event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, VECTOR_THRUSTER.get(), (be, side) -> be.fuelTank);
                 event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, HOSE_ANCHOR.get(), (be, side) -> be.fuelTank);

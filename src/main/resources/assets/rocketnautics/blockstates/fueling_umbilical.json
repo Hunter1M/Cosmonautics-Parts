@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=down": {
+      "model": "rocketnautics:block/fueling_umbilical",
+      "x": 180
+    },
+    "facing=up": {
+      "model": "rocketnautics:block/fueling_umbilical"
+    },
+    "facing=north": {
+      "model": "rocketnautics:block/fueling_umbilical",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "rocketnautics:block/fueling_umbilical",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "rocketnautics:block/fueling_umbilical",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "rocketnautics:block/fueling_umbilical",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

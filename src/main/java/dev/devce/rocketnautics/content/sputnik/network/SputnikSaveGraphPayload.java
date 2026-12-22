@@ -12,12 +12,14 @@ public record SputnikSaveGraphPayload(BlockPos pos, int sputnikId, byte[] graphB
     public static final Type<SputnikSaveGraphPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "sputnik_save_graph"));
 
+    public static final int MAX_BYTES = 256 * 1024;
+
     public static final StreamCodec<FriendlyByteBuf, SputnikSaveGraphPayload> CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC,
             SputnikSaveGraphPayload::pos,
             ByteBufCodecs.VAR_INT,
             SputnikSaveGraphPayload::sputnikId,
-            ByteBufCodecs.BYTE_ARRAY,
+            ByteBufCodecs.byteArray(MAX_BYTES),
             SputnikSaveGraphPayload::graphBytes,
             SputnikSaveGraphPayload::new
     );

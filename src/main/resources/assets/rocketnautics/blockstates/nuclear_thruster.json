@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=down": {
+      "model": "rocketnautics:block/nuclear_thruster"
+    },
+    "facing=up": {
+      "model": "rocketnautics:block/nuclear_thruster",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "rocketnautics:block/nuclear_thruster",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "rocketnautics:block/nuclear_thruster",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "rocketnautics:block/nuclear_thruster",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "rocketnautics:block/nuclear_thruster",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

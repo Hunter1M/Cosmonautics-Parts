@@ -8,6 +8,8 @@ import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import org.joml.Vector3dc;
 
 import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 public class AltimeterSpeedProgram implements MFDProgram {
 
@@ -31,12 +33,16 @@ public class AltimeterSpeedProgram implements MFDProgram {
     private static final int RIGHT_CX    = 47;
     private static final int DIAL_CY     = 27;
 
-    private double lastSubLevelX = Double.NaN;
-    private double lastSubLevelY = Double.NaN;
-    private double lastSubLevelZ = Double.NaN;
-    private long lastTimeMs = 0;
-    private double atmosphericSpeed = 0;
-    private double atmosphericVsi = 0;
+    private static final class MotionState {
+        double lastSubLevelX = Double.NaN;
+        double lastSubLevelY = Double.NaN;
+        double lastSubLevelZ = Double.NaN;
+        long lastTimeMs = 0;
+        double atmosphericSpeed = 0;
+        double atmosphericVsi = 0;
+    }
+
+    private final Map<MFDBlockEntity, MotionState> states = new WeakHashMap<>();
 
     private record FlightData(double speed, double altitude, double vsi, boolean isOrbital) {}
 
@@ -60,37 +66,45 @@ public class AltimeterSpeedProgram implements MFDProgram {
 
     private FlightData resolveFlightData(MFDBlockEntity blockEntity) {
         double alt = 0.0;
+        double speed = 0.0;
+        double vsi = 0.0;
         long now = System.currentTimeMillis();
 
         if (blockEntity != null && blockEntity.getLevel() != null) {
             ClientSubLevel clientSubLevel = Sable.HELPER.getContainingClient(blockEntity);
             if (clientSubLevel != null) {
+                MotionState st = states.computeIfAbsent(blockEntity, ignored -> new MotionState());
                 Vector3dc p = clientSubLevel.logicalPose().position();
                 alt = p.y();
 
-                if (!Double.isNaN(lastSubLevelX) && lastTimeMs > 0 && now > lastTimeMs) {
-                    double dt = (now - lastTimeMs) / 1000.0;
+                if (!Double.isNaN(st.lastSubLevelX) && st.lastTimeMs > 0 && now > st.lastTimeMs) {
+                    double dt = (now - st.lastTimeMs) / 1000.0;
                     if (dt > 0.001 && dt < 1.0) {
-                        double dx = p.x() - lastSubLevelX;
-                        double dy = p.y() - lastSubLevelY;
-                        double dz = p.z() - lastSubLevelZ;
+                        double dx = p.x() - st.lastSubLevelX;
+                        double dy = p.y() - st.lastSubLevelY;
+                        double dz = p.z() - st.lastSubLevelZ;
                         double currentSpeed = Math.sqrt(dx * dx + dy * dy + dz * dz) / dt;
                         double currentVsi = dy / dt;
-                        atmosphericSpeed = atmosphericSpeed * 0.8 + currentSpeed * 0.2;
-                        atmosphericVsi = atmosphericVsi * 0.8 + currentVsi * 0.2;
+                        st.atmosphericSpeed = st.atmosphericSpeed * 0.8 + currentSpeed * 0.2;
+                        st.atmosphericVsi = st.atmosphericVsi * 0.8 + currentVsi * 0.2;
                     }
                 }
 
-                lastSubLevelX = p.x();
-                lastSubLevelY = p.y();
-                lastSubLevelZ = p.z();
-                lastTimeMs = now;
+                st.lastSubLevelX = p.x();
+                st.lastSubLevelY = p.y();
+                st.lastSubLevelZ = p.z();
+                st.lastTimeMs = now;
+                speed = st.atmosphericSpeed;
+                vsi = st.atmosphericVsi;
             } else {
                 alt = blockEntity.getBlockPos().getY();
+                states.remove(blockEntity);
             }
         }
 
-        return new FlightData(atmosphericSpeed, alt, atmosphericVsi, false);
+        boolean isOrbital = blockEntity != null && blockEntity.getLevel() != null
+                && dev.devce.rocketnautics.compat.transit.TransitCompat.isSpace(blockEntity.getLevel());
+        return new FlightData(speed, alt, vsi, isOrbital);
     }
 
     private void renderSpeedGauge(MFDCanvas canvas, int cx, int cy, double speed, boolean isOrbital) {
@@ -113,7 +127,7 @@ public class AltimeterSpeedProgram implements MFDProgram {
         int textX = boxX + (boxW - text.length() * 4 + 1) / 2;
         canvas.drawString(text, textX, boxY + 2, TEXT_COLOR);
 
-        String unit = speed >= 1000.0 ? "KM/S" : "M/S";
+        String unit = Math.abs(speed) >= 1000.0 ? "KM/S" : "M/S";
         int unitX = cx - (unit.length() * 4 - 1) / 2;
         canvas.drawString(unit, unitX, boxY + 11, CYAN_MUTED);
     }
@@ -138,7 +152,7 @@ public class AltimeterSpeedProgram implements MFDProgram {
         int textX = boxX + (boxW - text.length() * 4 + 1) / 2;
         canvas.drawString(text, textX, boxY + 2, TEXT_COLOR);
 
-        String unit = altitude >= 10000.0 ? "KM" : "M";
+        String unit = Math.abs(altitude) >= 1000.0 ? "KM" : "M";
         int unitX = cx - (unit.length() * 4 - 1) / 2;
         canvas.drawString(unit, unitX, boxY + 11, GREEN_MUTED);
     }
@@ -212,10 +226,10 @@ public class AltimeterSpeedProgram implements MFDProgram {
             return String.valueOf((int) Math.round(val));
         }
         if (abs < 100000.0) {
-            return String.format(Locale.ROOT, "%.1fK", val / 1000.0);
+            return String.format(Locale.ROOT, "%.1f", val / 1000.0);
         }
         if (abs < 10000000.0) {
-            return (int) (val / 1000.0) + "K";
+            return String.valueOf((int) Math.round(val / 1000.0));
         }
         return String.format(Locale.ROOT, "%.1fM", val / 1000000.0);
     }

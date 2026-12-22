@@ -14,7 +14,6 @@ public final class SeamlessTransitionClient {
    private static final int MAX_FADE_TICKS = 16;
    private static int suppressTicks = 0;
    private static int fadeTicks = 0;
-   private static int savedRenderDistance = -1;
 
    public static void initialize(IEventBus modBus) {
       NavigationPackets.clientSeamless(SeamlessTransitionClient::onSeamlessPacket);
@@ -31,13 +30,6 @@ public final class SeamlessTransitionClient {
       int duration = Math.clamp(packet.durationTicks(), 10, 80);
       suppressTicks = Math.max(suppressTicks, duration);
       fadeTicks = MAX_FADE_TICKS;
-
-      Minecraft mc = Minecraft.getInstance();
-      int currentDist = mc.options.renderDistance().get();
-      if (savedRenderDistance < 0 && currentDist > 2) {
-         savedRenderDistance = currentDist;
-         mc.options.renderDistance().set(2);
-      }
    }
 
    private static void onClientTick(ClientTickEvent.Post event) {
@@ -47,9 +39,6 @@ public final class SeamlessTransitionClient {
 
       if (suppressTicks > 0) {
          suppressTicks--;
-         if (suppressTicks == 0) {
-            restoreRenderDistance();
-         }
       }
    }
 
@@ -71,17 +60,9 @@ public final class SeamlessTransitionClient {
       }
    }
 
-   private static void restoreRenderDistance() {
-      if (savedRenderDistance >= 2) {
-         Minecraft.getInstance().options.renderDistance().set(savedRenderDistance);
-         savedRenderDistance = -1;
-      }
-   }
-
    private static void reset() {
       suppressTicks = 0;
       fadeTicks = 0;
-      restoreRenderDistance();
    }
 
    private SeamlessTransitionClient() {

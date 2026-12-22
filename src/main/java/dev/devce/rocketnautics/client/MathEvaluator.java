@@ -1,13 +1,15 @@
 package dev.devce.rocketnautics.client;
 
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class MathEvaluator {
+    private static final int MAX_DEPTH = 32;
     private final String expression;
-    private int pos = -1, ch;
+    private int pos = -1, ch, depth = 0;
 
     public MathEvaluator(String expression) {
-        this.expression = expression.toLowerCase(Locale.ROOT);
+        this.expression = expression != null ? expression.toLowerCase(Locale.ROOT) : "";
     }
 
     private void nextChar() {
@@ -25,10 +27,12 @@ public class MathEvaluator {
 
     public double evaluate(double t, double f, double p) {
         pos = -1;
+        depth = 0;
         nextChar();
         try {
-            return parseExpression(t, f, p);
-        } catch (Exception e) {
+            double result = parseExpression(t, f, p);
+            return Double.isFinite(result) ? result : 0.0;
+        } catch (Throwable e) {
             return 0.0;
         }
     }
@@ -59,49 +63,56 @@ public class MathEvaluator {
     }
 
     private double parseFactor(double t, double f, double p) {
-        if (eat('+')) return parseFactor(t, f, p); // unary plus
-        if (eat('-')) return -parseFactor(t, f, p); // unary minus
+        if (++depth > MAX_DEPTH) {
+            throw new IllegalArgumentException("Expression nesting too deep");
+        }
+        try {
+            if (eat('+')) return parseFactor(t, f, p); // unary plus
+            if (eat('-')) return -parseFactor(t, f, p); // unary minus
 
-        double x;
-        int startPos = this.pos;
-        if (eat('(')) { // parentheses
-            x = parseExpression(t, f, p);
-            eat(')');
-        } else if ((ch >= '0' && ch <= '9') || ch == '.') { // numbers
-            while ((ch >= '0' && ch <= '9') || ch == '.') nextChar();
-            x = Double.parseDouble(expression.substring(startPos, this.pos));
-        } else if (ch >= 'a' && ch <= 'z') { // functions or variables
-            while (ch >= 'a' && ch <= 'z') nextChar();
-            String name = expression.substring(startPos, this.pos);
-            if (eat('(')) {
+            double x;
+            int startPos = this.pos;
+            if (eat('(')) { // parentheses
                 x = parseExpression(t, f, p);
                 eat(')');
-                x = switch (name) {
-                    case "sin" -> Math.sin(x);
-                    case "cos" -> Math.cos(x);
-                    case "tan" -> Math.tan(x);
-                    case "abs" -> Math.abs(x);
-                    case "sqrt" -> Math.sqrt(x);
-                    case "floor" -> Math.floor(x);
-                    case "ceil" -> Math.ceil(x);
-                    default -> 0.0;
-                };
+            } else if ((ch >= '0' && ch <= '9') || ch == '.') { // numbers
+                while ((ch >= '0' && ch <= '9') || ch == '.') nextChar();
+                x = Double.parseDouble(expression.substring(startPos, this.pos));
+            } else if (ch >= 'a' && ch <= 'z') { // functions or variables
+                while (ch >= 'a' && ch <= 'z') nextChar();
+                String name = expression.substring(startPos, this.pos);
+                if (eat('(')) {
+                    x = parseExpression(t, f, p);
+                    eat(')');
+                    x = switch (name) {
+                        case "sin" -> Math.sin(x);
+                        case "cos" -> Math.cos(x);
+                        case "tan" -> Math.tan(x);
+                        case "abs" -> Math.abs(x);
+                        case "sqrt" -> Math.sqrt(x);
+                        case "floor" -> Math.floor(x);
+                        case "ceil" -> Math.ceil(x);
+                        default -> 0.0;
+                    };
+                } else {
+                    x = switch (name) {
+                        case "t" -> t;
+                        case "f" -> f;
+                        case "p" -> p;
+                        case "pi" -> Math.PI;
+                        case "noise" -> ThreadLocalRandom.current().nextDouble() * 2.0 - 1.0;
+                        default -> 0.0;
+                    };
+                }
             } else {
-                x = switch (name) {
-                    case "t" -> t;
-                    case "f" -> f;
-                    case "p" -> p;
-                    case "pi" -> Math.PI;
-                    case "noise" -> Math.random() * 2.0 - 1.0;
-                    default -> 0.0;
-                };
+                x = 0.0;
             }
-        } else {
-            x = 0.0;
+
+            if (eat('^')) x = Math.pow(x, parseFactor(t, f, p)); // exponentiation
+
+            return x;
+        } finally {
+            depth--;
         }
-
-        if (eat('^')) x = Math.pow(x, parseFactor(t, f, p)); // exponentiation
-
-        return x;
     }
 }

@@ -68,70 +68,68 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
         }
 
         ServerRopeStrand strand = ropeHolder.getAttachedStrand();
-        if (strand == null) {
-            if (wasOutputting) {
-                Direction pipeDir = getBlockState().getValue(HoseAnchorBlock.FACING).getOpposite();
-                FluidPropagator.resetAffectedFluidNetworks(level, worldPosition, pipeDir);
-                wasOutputting = false;
-            }
+        if (strand == null || !ropeHolder.ownsRope()) {
+            resetOutputIfActive();
             return;
         }
 
-        if (ropeHolder.ownsRope()) {
-            RopeAttachment startAttach = strand.getAttachment(RopeAttachmentPoint.START);
-            RopeAttachment endAttach   = strand.getAttachment(RopeAttachmentPoint.END);
-            if (startAttach != null && endAttach != null) {
-                BlockPos startPos = startAttach.blockAttachment();
-                BlockPos endPos   = endAttach.blockAttachment();
+        RopeAttachment startAttach = strand.getAttachment(RopeAttachmentPoint.START);
+        RopeAttachment endAttach = strand.getAttachment(RopeAttachmentPoint.END);
+        if (startAttach == null || endAttach == null) {
+            resetOutputIfActive();
+            return;
+        }
 
-                BlockEntity beStart = getBlockEntityAcrossLevels(level, startPos);
-                BlockEntity beEnd   = getBlockEntityAcrossLevels(level, endPos);
+        BlockPos startPos = startAttach.blockAttachment();
+        BlockPos endPos = endAttach.blockAttachment();
 
-                if (beStart instanceof HoseAnchorBlockEntity startAnchor && beEnd instanceof HoseAnchorBlockEntity endAnchor) {
-                    equalizeFluid(startAnchor, endAnchor);
+        BlockEntity beStart = getLoadedHoseAnchor(level, startPos);
+        BlockEntity beEnd = getLoadedHoseAnchor(level, endPos);
 
-                    int startAmt = startAnchor.fuelTank.getFluidAmount();
-                    int endAmt   = endAnchor.fuelTank.getFluidAmount();
+        if (beStart instanceof HoseAnchorBlockEntity startAnchor && beEnd instanceof HoseAnchorBlockEntity endAnchor) {
+            equalizeFluid(startAnchor, endAnchor);
 
-                    if (startAmt > endAmt) {
-                        // Flow is Start -> End. End anchor is the output and must push pressure.
-                        tickAnchorPressure(endAnchor, true);
-                        tickAnchorPressure(startAnchor, false);
-                    } else if (endAmt > startAmt) {
-                        // Flow is End -> Start. Start anchor is the output and must push pressure.
-                        tickAnchorPressure(startAnchor, true);
-                        tickAnchorPressure(endAnchor, false);
-                    } else if (startAmt > 0) {
-                        // Equal levels and not empty: sustain active output pressure, or default to End anchor.
-                        if (startAnchor.wasOutputting) {
-                            tickAnchorPressure(startAnchor, true);
-                            tickAnchorPressure(endAnchor, false);
-                        } else {
-                            tickAnchorPressure(endAnchor, true);
-                            tickAnchorPressure(startAnchor, false);
-                        }
-                    } else {
-                        // Both empty.
-                        tickAnchorPressure(startAnchor, false);
-                        tickAnchorPressure(endAnchor, false);
-                    }
+            int startAmt = startAnchor.fuelTank.getFluidAmount();
+            int endAmt = endAnchor.fuelTank.getFluidAmount();
+
+            if (startAmt > endAmt) {
+                tickAnchorPressure(endAnchor, true);
+                tickAnchorPressure(startAnchor, false);
+            } else if (endAmt > startAmt) {
+                tickAnchorPressure(startAnchor, true);
+                tickAnchorPressure(endAnchor, false);
+            } else if (startAmt > 0) {
+                if (startAnchor.wasOutputting) {
+                    tickAnchorPressure(startAnchor, true);
+                    tickAnchorPressure(endAnchor, false);
+                } else {
+                    tickAnchorPressure(endAnchor, true);
+                    tickAnchorPressure(startAnchor, false);
                 }
+            } else {
+                tickAnchorPressure(startAnchor, false);
+                tickAnchorPressure(endAnchor, false);
             }
+        } else {
+            resetOutputIfActive();
         }
     }
 
-    private static BlockEntity getBlockEntityAcrossLevels(Level currentLevel, BlockPos pos) {
-        BlockEntity localBe = currentLevel.getBlockEntity(pos);
-        if (localBe instanceof HoseAnchorBlockEntity) {
-            return localBe;
+    private void resetOutputIfActive() {
+        if (wasOutputting && level != null && getBlockState().hasProperty(HoseAnchorBlock.FACING)) {
+            Direction pipeDir = getBlockState().getValue(HoseAnchorBlock.FACING).getOpposite();
+            FluidPropagator.resetAffectedFluidNetworks(level, worldPosition, pipeDir);
+            wasOutputting = false;
+            setChanged();
+            sendData();
         }
-        if (currentLevel.getServer() != null) {
-            for (net.minecraft.server.level.ServerLevel serverLevel : currentLevel.getServer().getAllLevels()) {
-                if (serverLevel == currentLevel) continue;
-                BlockEntity be = serverLevel.getBlockEntity(pos);
-                if (be instanceof HoseAnchorBlockEntity) {
-                    return be;
-                }
+    }
+
+    private static BlockEntity getLoadedHoseAnchor(Level currentLevel, BlockPos pos) {
+        if (currentLevel != null && currentLevel.isLoaded(pos)) {
+            BlockEntity localBe = currentLevel.getBlockEntity(pos);
+            if (localBe instanceof HoseAnchorBlockEntity) {
+                return localBe;
             }
         }
         return null;
@@ -155,6 +153,8 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
                     b.fuelTank.fill(moving, IFluidHandler.FluidAction.EXECUTE);
                     a.setChanged();
                     b.setChanged();
+                    a.sendData();
+                    b.sendData();
                 }
             }
         } else {
@@ -169,16 +169,20 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
                     a.fuelTank.fill(moving, IFluidHandler.FluidAction.EXECUTE);
                     a.setChanged();
                     b.setChanged();
+                    a.sendData();
+                    b.sendData();
                 }
             }
         }
     }
 
     private static void tickAnchorPressure(HoseAnchorBlockEntity anchor, boolean active) {
+        if (anchor.level == null) return;
         if (active && !anchor.fuelTank.isEmpty()) {
             Direction facing = anchor.getBlockState().getValue(HoseAnchorBlock.FACING);
             Direction pipeDir = facing.getOpposite();
             BlockPos connectedPos = anchor.worldPosition.relative(pipeDir);
+            if (!anchor.level.isLoaded(connectedPos)) return;
             IFluidHandler targetHandler = anchor.level.getCapability(Capabilities.FluidHandler.BLOCK, connectedPos, facing);
 
             if (targetHandler != null) {
@@ -192,16 +196,28 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
                         anchor.fuelTank.drain(toMove, IFluidHandler.FluidAction.EXECUTE);
                         targetHandler.fill(moving, IFluidHandler.FluidAction.EXECUTE);
                         anchor.setChanged();
+                        anchor.sendData();
                     }
+                }
+                if (!anchor.wasOutputting) {
+                    anchor.wasOutputting = true;
+                    anchor.setChanged();
+                    anchor.sendData();
                 }
             } else {
                 anchor.distributeOutputPressure();
-                anchor.wasOutputting = true;
+                if (!anchor.wasOutputting) {
+                    anchor.wasOutputting = true;
+                    anchor.setChanged();
+                    anchor.sendData();
+                }
             }
         } else if (anchor.wasOutputting) {
             Direction pipeDir = anchor.getBlockState().getValue(HoseAnchorBlock.FACING).getOpposite();
             FluidPropagator.resetAffectedFluidNetworks(anchor.level, anchor.worldPosition, pipeDir);
             anchor.wasOutputting = false;
+            anchor.setChanged();
+            anchor.sendData();
         }
     }
 
@@ -467,6 +483,7 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
         CompoundTag tankTag = new CompoundTag();
         fuelTank.writeToNBT(registries, tankTag);
         tag.put("FluidTank", tankTag);
+        tag.putBoolean("WasOutputting", wasOutputting);
     }
 
     @Override
@@ -475,5 +492,6 @@ public class HoseAnchorBlockEntity extends SmartBlockEntity implements RopeStran
         if (tag.contains("FluidTank")) {
             fuelTank.readFromNBT(registries, tag.getCompound("FluidTank"));
         }
+        wasOutputting = tag.getBoolean("WasOutputting");
     }
 }

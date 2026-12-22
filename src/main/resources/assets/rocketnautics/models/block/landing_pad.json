@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "rocketnautics:block/landing_pad",
+    "bottom": "rocketnautics:block/ar_machine_generic",
+    "side": "rocketnautics:block/ar_machine_warning",
+    "particle": "rocketnautics:block/landing_pad"
+  }
+}

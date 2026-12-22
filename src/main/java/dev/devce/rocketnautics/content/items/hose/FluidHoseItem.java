@@ -50,17 +50,26 @@ public class FluidHoseItem extends Item {
         if (customData == null) return null;
         CompoundTag tag = customData.copyTag();
         if (tag.contains("FirstFace")) {
-            return Direction.values()[tag.getInt("FirstFace")];
+            int ord = tag.getInt("FirstFace");
+            Direction[] vals = Direction.values();
+            if (ord >= 0 && ord < vals.length) {
+                return vals[ord];
+            }
         }
         return null;
     }
 
     private void clearFirstPos(ItemStack stack) {
-        CustomData customData = stack.getOrDefault(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.EMPTY);
+        CustomData customData = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        if (customData == null) return;
         CompoundTag tag = customData.copyTag();
         tag.remove("FirstPos");
         tag.remove("FirstFace");
-        stack.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(tag));
+        if (tag.isEmpty()) {
+            stack.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        } else {
+            stack.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        }
     }
 
     private static class ConnectionPoint {
@@ -127,12 +136,13 @@ public class FluidHoseItem extends Item {
             }
             return InteractionResult.SUCCESS;
         } else {
-            if (firstPos.equals(clickedPos) && firstFace == clickedFace) {
+            if (firstFace == null || firstPos.equals(clickedPos)) {
+                if (firstFace == null) clearFirstPos(heldStack);
                 return InteractionResult.PASS;
             }
 
             ConnectionPoint firstPoint = resolveConnectionPoint(level, firstPos, firstFace);
-            if (firstPoint == null) {
+            if (firstPoint == null || firstPoint.anchorPos.equals(point.anchorPos)) {
                 clearFirstPos(heldStack);
                 if (level.isClientSide && player != null) {
                     player.displayClientMessage(Component.literal("First connection point is no longer valid!"), true);
@@ -141,29 +151,35 @@ public class FluidHoseItem extends Item {
             }
 
             if (!level.isClientSide) {
+                BlockState prevFirstState = null;
+                BlockState prevSecondState = null;
                 if (firstPoint.needsPlacement) {
+                    prevFirstState = level.getBlockState(firstPoint.anchorPos);
                     BlockState state = RocketBlocks.HOSE_ANCHOR.get().defaultBlockState().setValue(HoseAnchorBlock.FACING, firstPoint.facing);
                     level.setBlock(firstPoint.anchorPos, state, 3);
                 }
                 if (point.needsPlacement) {
+                    prevSecondState = level.getBlockState(point.anchorPos);
                     BlockState state = RocketBlocks.HOSE_ANCHOR.get().defaultBlockState().setValue(HoseAnchorBlock.FACING, point.facing);
                     level.setBlock(point.anchorPos, state, 3);
                 }
 
                 if (attachHose(level, firstPoint.anchorPos, point.anchorPos)) {
+                    clearFirstPos(heldStack);
+                    if (player != null && !player.hasInfiniteMaterials()) {
+                        heldStack.shrink(1);
+                    }
                     if (player != null) {
                         player.displayClientMessage(Component.literal("Hose connected successfully!"), true);
                     }
                 } else {
+                    if (prevFirstState != null) level.setBlock(firstPoint.anchorPos, prevFirstState, 3);
+                    if (prevSecondState != null) level.setBlock(point.anchorPos, prevSecondState, 3);
+                    clearFirstPos(heldStack);
                     if (player != null) {
                         player.displayClientMessage(Component.literal("Failed to connect hose (too far or invalid!)."), true);
                     }
                 }
-            }
-
-            clearFirstPos(heldStack);
-            if (player != null && !player.hasInfiniteMaterials()) {
-                heldStack.shrink(1);
             }
             return InteractionResult.SUCCESS;
         }

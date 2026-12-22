@@ -43,6 +43,10 @@ public final class NavigationClient {
          && Util.getMillis() - received < 3000L;
    }
 
+   public static boolean hasActiveSession() {
+      return enabled() && state.ready() && !NavigationPackets.NONE.equals(state.token());
+   }
+
    public static NavigationPackets.View currentView() {
       return enabled() ? state : null;
    }
@@ -57,7 +61,8 @@ public final class NavigationClient {
    private static void receive(NavigationPackets.View view) {
       state = view;
       received = Util.getMillis();
-      if (view.open() && view.ready()) {
+      boolean validSession = view.ready() && view.enabled() && !NavigationPackets.NONE.equals(view.token());
+      if (view.open() && validSession) {
          Minecraft mc = Minecraft.getInstance();
          if (mc.screen instanceof NavigationScreen) {
             pending = false;
@@ -67,7 +72,7 @@ public final class NavigationClient {
          }
       }
 
-      if ((!view.ready() || !view.enabled()) && Minecraft.getInstance().screen instanceof NavigationScreen s) {
+      if (!validSession && Minecraft.getInstance().screen instanceof NavigationScreen s) {
          s.onClose();
       }
    }
@@ -106,14 +111,19 @@ public final class NavigationClient {
             }
          }
 
-         if (mc.screen instanceof NavigationScreen s && (!enabled() || !state.ready() || !state.source().equals(mc.level.dimension().location()))) {
+         if (mc.screen instanceof NavigationScreen s && !hasActiveSession()) {
             s.onClose();
          }
 
          if (pending && mc.screen == null && mc.getOverlay() == null) {
             pending = false;
-            if (enabled() && state.ready()) {
+            if (hasActiveSession()) {
                mc.setScreen(new NavigationScreen(state));
+            } else if (mc.getConnection() != null && mc.getConnection().hasChannel(NavigationPackets.Select.TYPE)) {
+               // View expired while another screen was open — request a fresh session automatically
+               PacketDistributor.sendToServer(
+                  new NavigationPackets.Select(NavigationPackets.NONE, ResourceLocation.withDefaultNamespace("overworld"), true)
+               );
             }
          }
       }

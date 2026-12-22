@@ -25,24 +25,54 @@ public class SputnikDisplaySource extends SingleLineDisplaySource {
 
         List<SputnikNode> displayNodes = sputnik.getGraph().getNodes().stream()
                 .filter(SputnikDisplaySource::isDisplayNode)
-                .sorted(Comparator.comparing(SputnikNode::getTitle))
+                .sorted(Comparator.comparingInt(SputnikNode::getId))
                 .toList();
 
         List<String> bridgeKeys = sputnik.getDisplayBridge().keySet().stream()
+                .filter(k -> !k.startsWith("node_"))
                 .sorted()
                 .toList();
 
-        int index = context.sourceConfig().getInt("NodeIndex");
+        net.minecraft.nbt.CompoundTag cfg = context.sourceConfig();
+        int index = cfg.getInt("NodeIndex");
         if (index < 0) return EMPTY_LINE;
+
+        // Resolve via stable target ID when the user hasn't changed NodeIndex,
+        // so adding/removing/renaming other nodes never remaps an existing Display Link.
+        if (cfg.contains("StableTarget") && cfg.contains("LastNodeIndex") && cfg.getInt("LastNodeIndex") == index) {
+            String stable = cfg.getString("StableTarget");
+            if (stable.startsWith("node:")) {
+                try {
+                    int targetId = Integer.parseInt(stable.substring(5));
+                    for (SputnikNode n : displayNodes) {
+                        if (n.getId() == targetId) {
+                            Object runtimeVal = n.getRuntimeValues().get("display_value");
+                            String val = runtimeVal != null ? runtimeVal.toString() : n.getCustomString();
+                            return Component.literal(val != null ? val : "");
+                        }
+                    }
+                } catch (NumberFormatException ignored) {}
+                return EMPTY_LINE;
+            } else if (stable.startsWith("bridge:")) {
+                String key = stable.substring(7);
+                String val = sputnik.getDisplayBridge().get(key);
+                return val != null ? Component.literal(key + ": " + val) : EMPTY_LINE;
+            }
+        }
 
         if (index < displayNodes.size()) {
             SputnikNode targetNode = displayNodes.get(index);
-            String val = targetNode.getCustomString();
+            cfg.putInt("LastNodeIndex", index);
+            cfg.putString("StableTarget", "node:" + targetNode.getId());
+            Object runtimeVal = targetNode.getRuntimeValues().get("display_value");
+            String val = runtimeVal != null ? runtimeVal.toString() : targetNode.getCustomString();
             return Component.literal(val != null ? val : "");
         } else {
             int bridgeIndex = index - displayNodes.size();
             if (bridgeIndex >= 0 && bridgeIndex < bridgeKeys.size()) {
                 String key = bridgeKeys.get(bridgeIndex);
+                cfg.putInt("LastNodeIndex", index);
+                cfg.putString("StableTarget", "bridge:" + key);
                 String val = sputnik.getDisplayBridge().get(key);
                 return Component.literal(key + ": " + (val != null ? val : ""));
             }
@@ -69,21 +99,8 @@ public class SputnikDisplaySource extends SingleLineDisplaySource {
         if (!(context.getSourceBlockEntity() instanceof SputnikBlockEntity sputnik)) return;
 
         List<Component> options = new ArrayList<>();
-        List<SputnikNode> displayNodes = sputnik.getGraph().getNodes().stream()
-                .filter(SputnikDisplaySource::isDisplayNode)
-                .sorted(Comparator.comparing(SputnikNode::getTitle))
-                .toList();
-
-        for (SputnikNode n : displayNodes) {
-            options.add(Component.literal("Node: " + n.getTitle()));
-        }
-
-        List<String> bridgeKeys = sputnik.getDisplayBridge().keySet().stream()
-                .sorted()
-                .toList();
-
-        for (String k : bridgeKeys) {
-            options.add(Component.literal("Bridge: " + k));
+        for (SputnikBlockEntity.DisplayTargetInfo info : sputnik.getDisplayTargets()) {
+            options.add(Component.literal(info.label()));
         }
 
         if (options.isEmpty()) {

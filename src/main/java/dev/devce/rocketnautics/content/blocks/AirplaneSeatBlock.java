@@ -121,6 +121,21 @@ public class AirplaneSeatBlock extends SeatBlock {
         return ItemInteractionResult.SUCCESS;
     }
 
+    public void sitPlayerDown(Level level, BlockPos pos, Player player) {
+        if (level.isClientSide || player == null) {
+            return;
+        }
+        List<SeatEntity> seats = level.getEntitiesOfClass(SeatEntity.class, new AABB(pos));
+        if (!seats.isEmpty()) {
+            SeatEntity seatEntity = seats.getFirst();
+            if (seatEntity.getPassengers().isEmpty() || seatEntity.getPassengers().contains(player)) {
+                player.startRiding(seatEntity, true);
+                return;
+            }
+        }
+        sitDownAtHeight(level, pos, player, seatHeightOffset);
+    }
+
     private static void sitDownAtHeight(Level level, BlockPos pos, Entity entity, double heightOffset) {
         if (level.isClientSide) {
             return;

@@ -57,6 +57,17 @@ public class FDAIProgram implements MFDProgram {
     private static final int CENTER_RED    = 0xFFFF2244;
 
     private static RayLUT lut = null;
+    private final java.util.Map<MFDBlockEntity, Long> lastAttitudeKeys = new java.util.WeakHashMap<>();
+
+    private static long quantizeQuaternionKey(Quaterniond q) {
+        // Canonicalize sign (q and -q represent identical rotations) and quantize to ~0.25 deg
+        double sign = q.w < 0.0 ? -1.0 : 1.0;
+        long qx = Math.round(q.x * sign * 256.0) & 0xFFFFL;
+        long qy = Math.round(q.y * sign * 256.0) & 0xFFFFL;
+        long qz = Math.round(q.z * sign * 256.0) & 0xFFFFL;
+        long qw = Math.round(q.w * sign * 256.0) & 0xFFFFL;
+        return (qw << 48) | (qx << 32) | (qy << 16) | qz;
+    }
 
     private static class RayLUT {
         final int radius;
@@ -127,10 +138,19 @@ public class FDAIProgram implements MFDProgram {
             lut = new RayLUT(w, h, RADIUS);
         }
 
-        canvas.clear(0xFF060810);
-
         Direction facing = resolveBlockFacing(blockEntity);
         Quaterniond worldRot = resolveWorldRotation(blockEntity, facing);
+
+        if (blockEntity != null) {
+            long key = quantizeQuaternionKey(worldRot);
+            Long prev = lastAttitudeKeys.get(blockEntity);
+            if (prev != null && prev == key && !canvas.isDirty()) {
+                return;
+            }
+            lastAttitudeKeys.put(blockEntity, key);
+        }
+
+        canvas.clear(0xFF060810);
 
         renderSphere(canvas, worldRot);
         renderBezel(canvas, cx, cy);

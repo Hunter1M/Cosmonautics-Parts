@@ -30,6 +30,9 @@ public class SputnikLinkBlockEntity extends SmartBlockEntity implements IHaveGog
 
     public void setLinkId(int linkId) {
         this.linkId = linkId;
+        if (level != null && !level.isClientSide() && linkId > 0) {
+            SputnikLinkManager.registerLink(this);
+        }
         setChanged();
         sendData();
     }
@@ -67,6 +70,14 @@ public class SputnikLinkBlockEntity extends SmartBlockEntity implements IHaveGog
     }
 
     @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level != null && !level.isClientSide() && linkId > 0) {
+            SputnikLinkManager.registerLink(this);
+        }
+    }
+
+    @Override
     public void tick() {
         super.tick();
         if (level == null) return;
@@ -74,11 +85,10 @@ public class SputnikLinkBlockEntity extends SmartBlockEntity implements IHaveGog
         if (!level.isClientSide()) {
             if (linkId <= 0 && level.getServer() != null) {
                 linkId = SputnikLinkManager.allocateId(level.getServer());
+                SputnikLinkManager.registerLink(this);
                 setChanged();
                 sendData();
             }
-
-            SputnikLinkManager.registerLink(this);
 
             if (isReceiverMode()) {
                 int target = SputnikLinkManager.getTransmittedSignal(linkId, level.getGameTime());
@@ -102,6 +112,12 @@ public class SputnikLinkBlockEntity extends SmartBlockEntity implements IHaveGog
     public void remove() {
         SputnikLinkManager.unregisterLink(this);
         super.remove();
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        SputnikLinkManager.onChunkUnloaded(this);
+        super.onChunkUnloaded();
     }
 
     @Override
@@ -154,7 +170,8 @@ public class SputnikLinkBlockEntity extends SmartBlockEntity implements IHaveGog
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
         linkId = tag.getInt("LinkId");
-        emittedSignal = tag.getInt("EmittedSignal");
-        receivedSignal = tag.getInt("ReceivedSignal");
+        emittedSignal = Math.max(0, Math.min(15, tag.getInt("EmittedSignal")));
+        lastEmittedSignal = emittedSignal;
+        receivedSignal = Math.max(0, Math.min(15, tag.getInt("ReceivedSignal")));
     }
 }

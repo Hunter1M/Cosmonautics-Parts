@@ -15,7 +15,7 @@ public final class RocketThrusterPonderScene {
                 scene.title("rocket_thruster", "Rocket Thruster: Fuel and Thrust");
                 scene.configureBasePlate(0, 0, 5);
                 BlockPos thrusterPos = util.grid().at(2, 1, 2);
-                BlockPos tankPos = util.grid().at(2, 1, 1);
+                BlockPos tankPos = util.grid().at(2, 1, 3);
                 scene.world().showSection(util.select().everywhere(), Direction.DOWN);
                 scene.idle(30);
                 scene.overlay().showText(100).text("rocketnautics.ponder.rocket_thruster.text_1").pointAt(util.vector().topOf(thrusterPos))

@@ -6,6 +6,8 @@ import dan200.computercraft.api.lua.LuaFunction;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDBlockEntity;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDPrograms;
+import net.minecraft.world.Containers;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -35,6 +37,11 @@ public class MFDPeripheral implements IPeripheral {
     @Override
     public boolean equals(@Nullable IPeripheral other) {
         return other instanceof MFDPeripheral && ((MFDPeripheral) other).mfd == this.mfd;
+    }
+
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(this.mfd);
     }
 
     @LuaFunction(mainThread = true)
@@ -114,7 +121,7 @@ public class MFDPeripheral implements IPeripheral {
 
     @LuaFunction(mainThread = true)
     public final void setAltSpeed() {
-        mfd.setProgramByName("ALT_SPEED");
+        mfd.setProgramByName("ALT/SPD");
     }
 
     @LuaFunction(mainThread = true)
@@ -128,8 +135,8 @@ public class MFDPeripheral implements IPeripheral {
     }
 
     @LuaFunction(mainThread = true)
-    public final void setGif() {
-        mfd.setProgramByName("GIF");
+    public final void setGif() throws LuaException {
+        throw new LuaException("Program 'GIF' is not supported; use setVideo() instead");
     }
 
     @LuaFunction(mainThread = true)
@@ -149,7 +156,18 @@ public class MFDPeripheral implements IPeripheral {
 
     @LuaFunction(mainThread = true)
     public final boolean ejectCartridge() {
-        return !mfd.ejectCartridge().isEmpty();
+        ItemStack ejected = mfd.ejectCartridge();
+        if (!ejected.isEmpty() && mfd.getLevel() != null && !mfd.getLevel().isClientSide) {
+            Containers.dropItemStack(
+                    mfd.getLevel(),
+                    mfd.getBlockPos().getX() + 0.5,
+                    mfd.getBlockPos().getY() + 0.5,
+                    mfd.getBlockPos().getZ() + 0.5,
+                    ejected
+            );
+            return true;
+        }
+        return !ejected.isEmpty();
     }
 
     @LuaFunction(mainThread = true)
@@ -188,17 +206,25 @@ public class MFDPeripheral implements IPeripheral {
 
     @LuaFunction(mainThread = true)
     public final void drawLine(int x0, int y0, int x1, int y1, long color) {
-        mfd.drawExternalLine(x0, y0, x1, y1, parseColor(color));
+        mfd.drawExternalLine(clampCoord(x0), clampCoord(y0), clampCoord(x1), clampCoord(y1), parseColor(color));
     }
 
     @LuaFunction(mainThread = true)
     public final void drawRect(int x, int y, int w, int h, long color) {
-        mfd.drawExternalRect(x, y, w, h, parseColor(color));
+        int clampedW = Math.max(0, Math.min(64, w));
+        int clampedH = Math.max(0, Math.min(64, h));
+        mfd.drawExternalRect(clampCoord(x), clampCoord(y), clampedW, clampedH, parseColor(color));
     }
 
     @LuaFunction(mainThread = true)
     public final void fillRect(int x, int y, int w, int h, long color) {
-        mfd.fillExternalRect(x, y, w, h, parseColor(color));
+        int x0 = Math.max(0, Math.min(64, x));
+        int y0 = Math.max(0, Math.min(64, y));
+        int x1 = Math.max(0, Math.min(64, (int) Math.min(64L, (long) x + Math.max(0, w))));
+        int y1 = Math.max(0, Math.min(64, (int) Math.min(64L, (long) y + Math.max(0, h))));
+        if (x1 > x0 && y1 > y0) {
+            mfd.fillExternalRect(x0, y0, x1 - x0, y1 - y0, parseColor(color));
+        }
     }
 
     @LuaFunction(mainThread = true)
@@ -206,9 +232,9 @@ public class MFDPeripheral implements IPeripheral {
         if (args.count() < 4) {
             throw new LuaException("Expected: drawCircle(x, y, radius, color, [filled])");
         }
-        int cx = args.getInt(0);
-        int cy = args.getInt(1);
-        int r = args.getInt(2);
+        int cx = clampCoord(args.getInt(0));
+        int cy = clampCoord(args.getInt(1));
+        int r = Math.max(0, Math.min(128, args.getInt(2)));
         int color = parseColor(args.getLong(3));
         boolean filled = args.count() >= 5 && args.getBoolean(4);
         mfd.drawExternalCircle(cx, cy, r, color, filled);
@@ -216,15 +242,21 @@ public class MFDPeripheral implements IPeripheral {
 
     @LuaFunction(mainThread = true)
     public final void drawString(String text, int x, int y, long color) {
-        mfd.drawExternalString(text, x, y, parseColor(color));
+        if (text != null && text.length() > 64) {
+            text = text.substring(0, 64);
+        }
+        mfd.drawExternalString(text, clampCoord(x), clampCoord(y), parseColor(color));
     }
 
     @LuaFunction(mainThread = true)
     public final void drawPixels(int startX, int startY, int w, int h, Map<?, ?> pixels) {
-        int idx = 1;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                Object val = pixels.get(idx++);
+        if (pixels == null || w <= 0 || h <= 0) return;
+        int clampedW = Math.min(64, w);
+        int clampedH = Math.min(64, h);
+        for (int y = 0; y < clampedH; y++) {
+            for (int x = 0; x < clampedW; x++) {
+                int idx = y * w + x + 1;
+                Object val = getNumericKey(pixels, idx);
                 if (val instanceof Number n) {
                     mfd.setExternalPixel(startX + x, startY + y, parseColor(n.longValue()));
                 }
@@ -234,13 +266,15 @@ public class MFDPeripheral implements IPeripheral {
 
     @LuaFunction(mainThread = true)
     public final void drawFrame(Map<?, ?> table) {
+        if (table == null) return;
         int[] buffer = new int[64 * 64];
-        if (table.size() == 64 && table.containsKey(1) && table.get(1) instanceof Map) {
+        Object first = getNumericKey(table, 1);
+        if (first instanceof Map<?, ?>) {
             for (int y = 0; y < 64; y++) {
-                Object rowObj = table.get(y + 1);
+                Object rowObj = getNumericKey(table, y + 1);
                 if (rowObj instanceof Map<?, ?> rowMap) {
                     for (int x = 0; x < 64; x++) {
-                        Object val = rowMap.get(x + 1);
+                        Object val = getNumericKey(rowMap, x + 1);
                         if (val instanceof Number n) {
                             buffer[y * 64 + x] = parseColor(n.longValue());
                         }
@@ -249,13 +283,23 @@ public class MFDPeripheral implements IPeripheral {
             }
         } else {
             for (int i = 0; i < 64 * 64; i++) {
-                Object val = table.get(i + 1);
+                Object val = getNumericKey(table, i + 1);
                 if (val instanceof Number n) {
                     buffer[i] = parseColor(n.longValue());
                 }
             }
         }
         mfd.setExternalVideoBuffer(buffer);
+    }
+
+    private static Object getNumericKey(Map<?, ?> map, int key) {
+        Object val = map.get(key);
+        if (val != null) return val;
+        return map.get((double) key);
+    }
+
+    private static int clampCoord(int v) {
+        return Math.max(-64, Math.min(128, v));
     }
 
     @LuaFunction(mainThread = true)

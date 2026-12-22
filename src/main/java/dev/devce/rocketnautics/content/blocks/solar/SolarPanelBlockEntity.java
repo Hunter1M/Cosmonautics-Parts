@@ -39,12 +39,15 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
     private BlockPos controllerPos = null;
     private int connectedPanelsCount = 1;
     private boolean connectivityDirty = true;
+    private boolean recomputingConnectivity = false;
 
     // Generation stats
     private int currentGeneration = 0;
     private float efficiency = 0.0f;
     private int totalArrayGeneration = 0;
     private float avgArrayEfficiency = 0.0f;
+    private long lastPushBudgetTick = Long.MIN_VALUE;
+    private int pushBudgetRemaining = 0;
 
     public SolarPanelBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -95,12 +98,42 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
     public SolarPanelBlockEntity getController() {
         if (isController()) return this;
         if (level != null && controllerPos != null) {
-            BlockEntity be = level.getBlockEntity(controllerPos);
-            if (be instanceof SolarPanelBlockEntity solarBe && !solarBe.isRemoved()) {
-                return solarBe;
+            if (level.isLoaded(controllerPos)) {
+                BlockEntity be = level.getBlockEntity(controllerPos);
+                if (be instanceof SolarPanelBlockEntity solarBe && !solarBe.isRemoved()
+                        && solarBe.getBlockState().getBlock() instanceof SolarPanelBlock
+                        && getBlockState().getBlock() instanceof SolarPanelBlock
+                        && solarBe.getBlockState().getValue(SolarPanelBlock.FACING) == getBlockState().getValue(SolarPanelBlock.FACING)) {
+                    return solarBe;
+                }
+            }
+            // Controller missing or in an unloaded chunk: rescan synchronously on server
+            if (!level.isClientSide) {
+                controllerPos = null;
+                connectivityDirty = false;
+                if (!recomputingConnectivity) {
+                    recomputingConnectivity = true;
+                    try {
+                        updateConnectivity();
+                    } finally {
+                        recomputingConnectivity = false;
+                    }
+                }
+                if (isController()) return this;
+                if (controllerPos != null && level.isLoaded(controllerPos)) {
+                    BlockEntity resolved = level.getBlockEntity(controllerPos);
+                    if (resolved instanceof SolarPanelBlockEntity sb && !sb.isRemoved()) {
+                        return sb;
+                    }
+                }
+                return null;
+            } else {
+                // Client: clear stale controller pointer instead of returning a wrong panel
+                controllerPos = null;
+                return null;
             }
         }
-        return this;
+        return null;
     }
 
     public static List<Direction> getPerpendicularDirections(Direction facing) {
@@ -115,32 +148,39 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
      * Traverses adjacent coplanar solar panels and forms a unified network with a deterministic controller.
      */
     public void updateConnectivity() {
+        updateConnectivity(null, 0);
+    }
+
+    public void updateConnectivity(@Nullable BlockPos excludedPos, int bonusEnergy) {
         if (level == null || level.isClientSide) return;
         BlockState state = getBlockState();
         if (!(state.getBlock() instanceof SolarPanelBlock)) return;
         Direction facing = state.getValue(SolarPanelBlock.FACING);
 
         Set<BlockPos> visited = new HashSet<>();
+        if (excludedPos != null) visited.add(excludedPos);
         Queue<BlockPos> queue = new ArrayDeque<>();
         List<SolarPanelBlockEntity> members = new ArrayList<>();
 
+        if (visited.contains(worldPosition)) return;
         queue.add(worldPosition);
         visited.add(worldPosition);
 
-        int totalEnergyStored = 0;
+        long totalEnergyStored = Math.max(0, bonusEnergy);
 
         while (!queue.isEmpty()) {
             BlockPos currentPos = queue.poll();
+            if (!level.isLoaded(currentPos)) continue;
             BlockEntity be = level.getBlockEntity(currentPos);
             if (be instanceof SolarPanelBlockEntity solarBe && !solarBe.isRemoved()) {
                 BlockState beState = solarBe.getBlockState();
                 if (beState.getBlock() instanceof SolarPanelBlock && beState.getValue(SolarPanelBlock.FACING) == facing) {
                     members.add(solarBe);
-                    totalEnergyStored += solarBe.energyStorage.getEnergyStored();
+                    totalEnergyStored += Math.max(0, solarBe.energyStorage.getEnergyStored());
 
                     for (Direction dir : getPerpendicularDirections(facing)) {
                         BlockPos neighborPos = currentPos.relative(dir);
-                        if (!visited.contains(neighborPos)) {
+                        if (!visited.contains(neighborPos) && level.isLoaded(neighborPos)) {
                             visited.add(neighborPos);
                             queue.add(neighborPos);
                         }
@@ -159,13 +199,15 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
                 .orElse(this);
 
         int memberCount = members.size();
-        controller.energyStorage.setCapacity(memberCount * CAPACITY_PER_PANEL);
+        int newMax = memberCount * CAPACITY_PER_PANEL;
+        controller.energyStorage.setCapacity(newMax);
         controller.energyStorage.setMaxExtract(memberCount * TRANSFER_PER_PANEL);
-        controller.energyStorage.setEnergy(Math.min(controller.energyStorage.getMaxEnergyStored(), totalEnergyStored));
+        controller.energyStorage.setEnergy((int) Math.min(newMax, totalEnergyStored));
 
         for (SolarPanelBlockEntity member : members) {
             member.controllerPos = controller.worldPosition;
             member.connectedPanelsCount = memberCount;
+            member.connectivityDirty = false;
             if (member != controller) {
                 member.energyStorage.setEnergy(0);
             }
@@ -187,17 +229,71 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
         List<SolarPanelBlockEntity> neighborsToUpdate = new ArrayList<>();
         for (Direction dir : getPerpendicularDirections(facing)) {
             BlockPos neighborPos = worldPosition.relative(dir);
+            if (!level.isLoaded(neighborPos)) continue;
             BlockEntity be = level.getBlockEntity(neighborPos);
-            if (be instanceof SolarPanelBlockEntity solarBe && !solarBe.isRemoved()) {
+            if (be instanceof SolarPanelBlockEntity solarBe && !solarBe.isRemoved()
+                    && solarBe.getBlockState().getBlock() instanceof SolarPanelBlock
+                    && solarBe.getBlockState().getValue(SolarPanelBlock.FACING) == facing) {
                 neighborsToUpdate.add(solarBe);
             }
         }
 
         level.invalidateCapabilities(worldPosition);
+        if (neighborsToUpdate.isEmpty()) return;
+
+        // Preserve any energy stored on this controller before rebuilding surviving fragments
+        int savedEnergy = this.energyStorage.getEnergyStored();
+        this.energyStorage.setEnergy(0);
+
+        // Partition surviving neighbors into distinct connected fragments so energy splits proportionally
+        // by panel count and each fragment is rescanned exactly once.
+        Set<BlockPos> seenAcrossFragments = new HashSet<>();
+        seenAcrossFragments.add(worldPosition);
+        List<SolarPanelBlockEntity> fragmentSeeds = new ArrayList<>();
+        List<Integer> fragmentSizes = new ArrayList<>();
+        int totalSurvivingPanels = 0;
+
         for (SolarPanelBlockEntity neighbor : neighborsToUpdate) {
-            neighbor.controllerPos = null;
-            neighbor.connectedPanelsCount = 1;
-            neighbor.updateConnectivity();
+            if (seenAcrossFragments.contains(neighbor.worldPosition)) continue;
+            Queue<BlockPos> q = new ArrayDeque<>();
+            q.add(neighbor.worldPosition);
+            seenAcrossFragments.add(neighbor.worldPosition);
+            int fragSize = 0;
+            while (!q.isEmpty()) {
+                BlockPos cur = q.poll();
+                fragSize++;
+                for (Direction dir : getPerpendicularDirections(facing)) {
+                    BlockPos np = cur.relative(dir);
+                    if (seenAcrossFragments.contains(np) || !level.isLoaded(np)) continue;
+                    BlockEntity nbe = level.getBlockEntity(np);
+                    if (nbe instanceof SolarPanelBlockEntity sb && !sb.isRemoved()
+                            && sb.getBlockState().getBlock() instanceof SolarPanelBlock
+                            && sb.getBlockState().getValue(SolarPanelBlock.FACING) == facing) {
+                        seenAcrossFragments.add(np);
+                        q.add(np);
+                    }
+                }
+            }
+            fragmentSeeds.add(neighbor);
+            fragmentSizes.add(fragSize);
+            totalSurvivingPanels += fragSize;
+        }
+
+        int distributed = 0;
+        for (int i = 0; i < fragmentSeeds.size(); i++) {
+            SolarPanelBlockEntity seed = fragmentSeeds.get(i);
+            int share;
+            if (i == fragmentSeeds.size() - 1) {
+                share = Math.max(0, savedEnergy - distributed);
+            } else {
+                share = totalSurvivingPanels > 0
+                        ? (int) ((long) savedEnergy * fragmentSizes.get(i) / totalSurvivingPanels)
+                        : 0;
+                distributed += share;
+            }
+            seed.controllerPos = null;
+            seed.connectedPanelsCount = 1;
+            seed.updateConnectivity(worldPosition, share);
         }
     }
 
@@ -223,6 +319,7 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
 
         while (!queue.isEmpty()) {
             BlockPos currentPos = queue.poll();
+            if (!level.isLoaded(currentPos)) continue;
             BlockEntity be = level.getBlockEntity(currentPos);
             if (be instanceof SolarPanelBlockEntity solarBe && !solarBe.isRemoved()) {
                 BlockState beState = solarBe.getBlockState();
@@ -234,7 +331,7 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
 
                     for (Direction dir : getPerpendicularDirections(facing)) {
                         BlockPos neighborPos = currentPos.relative(dir);
-                        if (!visited.contains(neighborPos)) {
+                        if (!visited.contains(neighborPos) && level.isLoaded(neighborPos)) {
                             visited.add(neighborPos);
                             queue.add(neighborPos);
                         }
@@ -276,9 +373,8 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
             return 0;
         }
 
-        String dimId = level.dimension().location().toString();
-        boolean isOrbit = dimId.endsWith("_orbit");
-        boolean isVacuum = isOrbit || dimId.equals("ad_astra:moon") || dimId.equals("ad_astra:mercury");
+        boolean isOrbit = dev.devce.rocketnautics.compat.transit.TransitCompat.isSpace(level);
+        boolean isVacuum = dev.devce.rocketnautics.compat.transit.TransitCompat.isVacuum(level);
 
         double sunFactor;
         if (isOrbit) {
@@ -294,7 +390,8 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
 
         double orientFactor = (facing == Direction.UP) ? 1.0 : (facing == Direction.DOWN ? 0.0 : (isOrbit ? 0.75 : 0.6));
         double totalEfficiency = sunFactor * orientFactor;
-        int maxOutput = isOrbit ? MAX_SPACE_GENERATION : (isVacuum ? (int) (MAX_OVERWORLD_GENERATION * 1.5) : MAX_OVERWORLD_GENERATION);
+        double solarMult = dev.devce.rocketnautics.compat.transit.TransitCompat.getSolarMultiplier(level);
+        int maxOutput = (int) Math.min(MAX_SPACE_GENERATION * 2, Math.round(MAX_OVERWORLD_GENERATION * solarMult));
 
         this.efficiency = (float) Math.min(1.0, totalEfficiency);
         return (int) Math.round(maxOutput * efficiency);
@@ -303,24 +400,38 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
     private void pushEnergy() {
         SolarPanelBlockEntity controller = getController();
         if (controller == null || controller.energyStorage.getEnergyStored() <= 0 || level == null) return;
+        long gameTime = level.getGameTime();
+        if (controller.lastPushBudgetTick != gameTime) {
+            controller.lastPushBudgetTick = gameTime;
+            controller.pushBudgetRemaining = Math.max(TRANSFER_PER_PANEL, controller.connectedPanelsCount * TRANSFER_PER_PANEL);
+        }
+        if (controller.pushBudgetRemaining <= 0) return;
+
         Direction facing = getBlockState().getValue(SolarPanelBlock.FACING);
 
         // Push energy to neighbor non-solar blocks on all sides except the front active surface
         for (Direction d : Direction.values()) {
             if (d == facing) continue;
+            if (controller.pushBudgetRemaining <= 0 || controller.energyStorage.getEnergyStored() <= 0) break;
             BlockPos targetPos = worldPosition.relative(d);
+            if (!level.isLoaded(targetPos)) continue;
             BlockEntity targetBe = level.getBlockEntity(targetPos);
-            if (targetBe instanceof SolarPanelBlockEntity) continue; // Don't push to internal array members
+            if (targetBe instanceof SolarPanelBlockEntity) continue;
 
             IEnergyStorage target = level.getCapability(Capabilities.EnergyStorage.BLOCK, targetPos, d.getOpposite());
             if (target != null && target.canReceive()) {
-                int maxPush = Math.max(TRANSFER_PER_PANEL, connectedPanelsCount * TRANSFER_PER_PANEL);
-                int toExtract = Math.min(controller.energyStorage.getEnergyStored(), maxPush);
-                int simulated = target.receiveEnergy(toExtract, true);
+                int toOffer = Math.min(controller.energyStorage.getEnergyStored(), controller.pushBudgetRemaining);
+                int simulated = target.receiveEnergy(toOffer, true);
                 if (simulated > 0) {
-                    int drained = controller.energyStorage.extractEnergy(simulated, false);
-                    target.receiveEnergy(drained, false);
-                    if (controller.energyStorage.getEnergyStored() <= 0) break;
+                    int canExtract = controller.energyStorage.extractEnergy(simulated, true);
+                    if (canExtract > 0) {
+                        int accepted = target.receiveEnergy(canExtract, false);
+                        if (accepted > 0) {
+                            controller.energyStorage.extractEnergy(accepted, false);
+                            controller.pushBudgetRemaining -= accepted;
+                            controller.setChanged();
+                        }
+                    }
                 }
             }
         }
@@ -381,7 +492,7 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
             return null;
         }
         SolarPanelBlockEntity controller = getController();
-        return controller != null ? controller.energyStorage : this.energyStorage;
+        return controller != null ? controller.energyStorage : null;
     }
 
     @Override
@@ -404,10 +515,10 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        energyStorage.setEnergy(tag.getInt("Energy"));
         if (tag.contains("MaxEnergy")) {
-            energyStorage.setCapacity(tag.getInt("MaxEnergy"));
+            energyStorage.setCapacity(Math.max(CAPACITY_PER_PANEL, tag.getInt("MaxEnergy")));
         }
+        energyStorage.setEnergy(tag.getInt("Energy"));
         this.currentGeneration = tag.getInt("Generation");
         this.efficiency = tag.getFloat("Efficiency");
         this.connectedPanelsCount = tag.getInt("ConnectedPanels");
@@ -435,27 +546,49 @@ public class SolarPanelBlockEntity extends BlockEntity implements IHaveGoggleInf
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
+    public int getCurrentGeneration() {
+        return currentGeneration;
+    }
+
+    public float getEfficiency() {
+        return efficiency;
+    }
+
+    public int getConnectedPanelsCount() {
+        return connectedPanelsCount;
+    }
+
+    public int getTotalArrayGeneration() {
+        return totalArrayGeneration;
+    }
+
+    public float getAvgArrayEfficiency() {
+        return avgArrayEfficiency;
+    }
+
     public static class CustomEnergyStorage extends EnergyStorage {
         public CustomEnergyStorage(int capacity, int maxTransfer) {
             super(capacity, 0, maxTransfer);
         }
 
         public int receiveEnergyInternal(int maxReceive) {
-            int energyReceived = Math.min(capacity - energy, maxReceive);
+            if (maxReceive <= 0) return 0;
+            int energyReceived = Math.min(Math.max(0, capacity - energy), maxReceive);
             energy += energyReceived;
             return energyReceived;
         }
 
         public void setEnergy(int energy) {
-            this.energy = energy;
+            this.energy = Math.max(0, Math.min(energy, Math.max(0, this.capacity)));
         }
 
         public void setCapacity(int capacity) {
-            this.capacity = capacity;
+            this.capacity = Math.max(0, capacity);
+            this.energy = Math.min(this.energy, this.capacity);
         }
 
         public void setMaxExtract(int maxExtract) {
-            this.maxExtract = maxExtract;
+            this.maxExtract = Math.max(0, maxExtract);
         }
     }
 }

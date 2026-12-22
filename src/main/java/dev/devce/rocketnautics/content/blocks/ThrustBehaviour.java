@@ -83,6 +83,10 @@ public class ThrustBehaviour extends BlockEntityBehaviour {
             maxThrust = 105.0f;
         } else if (blockEntity instanceof dev.devce.rocketnautics.content.blocks.ThrusterMountBlockEntity tm) {
             maxThrust = (200 * tm.getThrustModifier()) * 50.0f;
+        } else if (blockEntity instanceof dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlockEntity) {
+            boolean vac = dev.devce.rocketnautics.compat.transit.TransitCompat.isVacuum(level);
+            maxThrust = (float) (dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlockEntity.BASE_THRUST_N
+                    * dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlockEntity.computeEnvironmentThrustMultiplier(vac));
         }
         
         if (maxThrust > 0.01f) {
@@ -168,32 +172,33 @@ public class ThrustBehaviour extends BlockEntityBehaviour {
         }
 
         // Rocket/Steam logic
-        float visualBoost = 1.0f + (throttle * 0.5f);
-        int visualPower = (int) (currentThrustN / 50.0f * 14.25f); // Scaled for particle density
-        int plumeCount = 1 + (visualPower / 20);
-        float baseSpeedMult = 0.8f + (visualPower / 100.0f) * 1.2f;
+        if (engineType == EngineType.STEAM) {
+            float visualBoost = 1.0f + (throttle * 0.5f);
+            int visualPower = Math.min(200, (int) (Math.max(0.0f, currentThrustN) / 50.0f * 14.25f));
+            int plumeCount = Math.min(16, 1 + (visualPower / 20));
+            float baseSpeedMult = 0.8f + (visualPower / 100.0f) * 1.2f;
 
-        for (int i = 0; i < plumeCount; i++) {
-            double rx = start.x + (random.nextDouble() - 0.5) * 0.1;
-            double ry = start.y + (random.nextDouble() - 0.5) * 0.1;
-            double rz = start.z + (random.nextDouble() - 0.5) * 0.1;
+            for (int i = 0; i < plumeCount; i++) {
+                double rx = start.x + (random.nextDouble() - 0.5) * 0.1;
+                double ry = start.y + (random.nextDouble() - 0.5) * 0.1;
+                double rz = start.z + (random.nextDouble() - 0.5) * 0.1;
 
-            double speedX = exhaustDir.x * (0.3 + random.nextDouble() * 0.4) * visualBoost * baseSpeedMult + (random.nextDouble() - 0.5) * 0.05;
-            double speedY = exhaustDir.y * (0.3 + random.nextDouble() * 0.4) * visualBoost * baseSpeedMult + (random.nextDouble() - 0.5) * 0.05;
-            double speedZ = exhaustDir.z * (0.3 + random.nextDouble() * 0.4) * visualBoost * baseSpeedMult + (random.nextDouble() - 0.5) * 0.05;
+                double speedX = exhaustDir.x * (0.3 + random.nextDouble() * 0.4) * visualBoost * baseSpeedMult + (random.nextDouble() - 0.5) * 0.05;
+                double speedY = exhaustDir.y * (0.3 + random.nextDouble() * 0.4) * visualBoost * baseSpeedMult + (random.nextDouble() - 0.5) * 0.05;
+                double speedZ = exhaustDir.z * (0.3 + random.nextDouble() * 0.4) * visualBoost * baseSpeedMult + (random.nextDouble() - 0.5) * 0.05;
 
-            if (engineType == EngineType.STEAM) {
                 level.addParticle(RocketParticles.JET_SMOKE.get(), rx, ry, rz, speedX * 0.5, speedY * 0.5, speedZ * 0.5);
             }
         }
 
         if (engineType == EngineType.ROCKET && level.getGameTime() % 2 == 0) {
+            int visualPower = Math.min(200, (int) (Math.max(0.0f, currentThrustN) / 50.0f * 14.25f));
             handleExhaustCollisions(level, start, random, visualPower);
         }
     }
 
     private void handleExhaustCollisions(Level level, Vec3 start, RandomSource random, int visualPower) {
-        double maxSearchDist = 15.0 + (visualPower / 10.0);
+        double maxSearchDist = Math.min(48.0, 15.0 + (visualPower / 10.0));
         Vec3 end = start.add(exhaustDir.scale(maxSearchDist));
 
         Level clipLevel = ThrusterClientHelper.getClientLevel();
@@ -234,7 +239,7 @@ public class ThrustBehaviour extends BlockEntityBehaviour {
             float spawnChance = Math.min(1.0f, visualPower / 60.0f);
             if (random.nextFloat() < spawnChance) {
                 Vec3 hitPos = hit.getLocation();
-                int dustCount = 1 + visualPower / 20;
+                int dustCount = Math.min(12, 1 + visualPower / 20);
                 Vec3 normal = Vec3.atLowerCornerOf(hit.getDirection().getNormal());
                 for (int i = 0; i < dustCount; i++) {
                     Vec3 randomDir = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).normalize();
@@ -253,27 +258,28 @@ public class ThrustBehaviour extends BlockEntityBehaviour {
 
     private void triggerIgnitionBlast(Level level) {
         BlockPos pos = getPos();
-        level.playSound(null, pos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 3.5f, 0.85f + level.getRandom().nextFloat() * 0.3f);
-        level.playSound(null, pos, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 3.0f, 0.5f);
+        if (!level.isClientSide) {
+            level.playSound(null, pos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 3.5f, 0.85f + level.getRandom().nextFloat() * 0.3f);
+            level.playSound(null, pos, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 3.0f, 0.5f);
+            return;
+        }
 
         Vec3 nozzlePos = new Vec3(pos.getX() + offset.x, pos.getY() + offset.y, pos.getZ() + offset.z);
-        if (level.isClientSide) {
-            RandomSource random = level.getRandom();
-            for (int i = 0; i < 22; i++) {
-                double speed = 1.6 + random.nextDouble() * 2.8;
-                double spread = 0.5;
-                double sx = exhaustDir.x * speed + (random.nextDouble() - 0.5) * spread;
-                double sy = exhaustDir.y * speed + (random.nextDouble() - 0.5) * spread;
-                double sz = exhaustDir.z * speed + (random.nextDouble() - 0.5) * spread;
-                level.addParticle(RocketParticles.PLASMA.get(), nozzlePos.x, nozzlePos.y, nozzlePos.z, sx, sy, sz);
-            }
-            level.addParticle(ParticleTypes.FLASH, nozzlePos.x, nozzlePos.y, nozzlePos.z, 0, 0, 0);
-            level.addParticle(ParticleTypes.EXPLOSION, nozzlePos.x, nozzlePos.y, nozzlePos.z, 0, 0, 0);
-
-            float shakeInt = RocketConfig.CLIENT.shakeIntensity.get().floatValue();
-            double shakeRad = RocketConfig.CLIENT.shakeRadius.get();
-            ThrusterClientHelper.handleCameraShake(getPos(), 1.0f, shakeRad * 1.6, shakeInt * 3.5f);
+        RandomSource random = level.getRandom();
+        for (int i = 0; i < 22; i++) {
+            double speed = 1.6 + random.nextDouble() * 2.8;
+            double spread = 0.5;
+            double sx = exhaustDir.x * speed + (random.nextDouble() - 0.5) * spread;
+            double sy = exhaustDir.y * speed + (random.nextDouble() - 0.5) * spread;
+            double sz = exhaustDir.z * speed + (random.nextDouble() - 0.5) * spread;
+            level.addParticle(RocketParticles.PLASMA.get(), nozzlePos.x, nozzlePos.y, nozzlePos.z, sx, sy, sz);
         }
+        level.addParticle(ParticleTypes.FLASH, nozzlePos.x, nozzlePos.y, nozzlePos.z, 0, 0, 0);
+        level.addParticle(ParticleTypes.EXPLOSION, nozzlePos.x, nozzlePos.y, nozzlePos.z, 0, 0, 0);
+
+        float shakeInt = RocketConfig.CLIENT.shakeIntensity.get().floatValue();
+        double shakeRad = RocketConfig.CLIENT.shakeRadius.get();
+        ThrusterClientHelper.handleCameraShake(getPos(), 1.0f, shakeRad * 1.6, shakeInt * 3.5f);
     }
 
     private void handleCameraShake(Level level) {
@@ -284,27 +290,29 @@ public class ThrustBehaviour extends BlockEntityBehaviour {
     }
 
     private void applyWorldEffects(Level level) {
+        if (engineType == EngineType.RCS || engineType == EngineType.ION) return;
+
         BlockPos pos = getPos();
-        int visualPower = (int) (currentThrustN / 50.0f * 2.85f);
-        double reach = 1.0 + (visualPower / 5.0);
+        int visualPower = Math.min(200, (int) (Math.max(0.0f, currentThrustN) / 50.0f * 2.85f));
+        double reach = Math.min(24.0, 1.0 + (visualPower / 5.0));
         Vec3 start = new Vec3(pos.getX() + offset.x, pos.getY() + offset.y, pos.getZ() + offset.z);
         Vec3 end = start.add(exhaustDir.scale(reach));
         AABB damageArea = new AABB(start, end).inflate(0.5);
 
+        float damage = Math.min(20.0f, visualPower / 10.0f);
         List<LivingEntity> affectedEntities = level.getEntitiesOfClass(LivingEntity.class, damageArea);
         affectedEntities.forEach(entity -> {
-            if (entity.isAlive()) {
-                entity.hurt(level.damageSources().lava(), (float) (visualPower / 10.0));
+            if (entity.isAlive() && !entity.isSpectator() && !entity.fireImmune()) {
+                entity.hurt(level.damageSources().lava(), damage);
                 entity.setRemainingFireTicks(entity.getRemainingFireTicks() + 40);
                 entity.hurtMarked = true;
             }
         });
 
-        if (engineType == EngineType.RCS) return;
-
         // Block melting logic
         for (int dist = 1; dist <= 3; dist++) {
             BlockPos targetPos = pos.relative(Direction.getNearest(exhaustDir.x, exhaustDir.y, exhaustDir.z), dist);
+            if (!level.isLoaded(targetPos)) break;
             BlockState targetState = level.getBlockState(targetPos);
             if (targetState.isAir()) continue;
 
@@ -327,7 +335,8 @@ public class ThrustBehaviour extends BlockEntityBehaviour {
     }
 
     public void applyPhysicsForce(RigidBodyHandle handle, double deltaTime) {
-        if (!active || currentThrustN <= 0) return;
+        if (!active || !Float.isFinite(currentThrustN) || currentThrustN <= 0 || !Double.isFinite(deltaTime) || deltaTime <= 0) return;
+        if (!Double.isFinite(exhaustDir.x) || !Double.isFinite(exhaustDir.y) || !Double.isFinite(exhaustDir.z)) return;
 
         // Thrust is opposite to exhaust direction
         Vector3d thrustVector = new Vector3d(-exhaustDir.x, -exhaustDir.y, -exhaustDir.z)

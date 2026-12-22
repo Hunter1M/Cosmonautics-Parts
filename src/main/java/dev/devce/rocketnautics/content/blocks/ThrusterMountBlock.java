@@ -211,18 +211,45 @@ public class ThrusterMountBlock extends DirectionalBlock implements IWrenchable,
     }
 
     @Override
+    public InteractionResult onWrenched(BlockState state, UseOnContext context) {
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        if (level.getBlockEntity(pos) instanceof ThrusterMountBlockEntity mountBe && (mountBe.hasPipes || mountBe.nozzleType > 0)) {
+            // Disassemble attached parts before rotating so pipes/nozzles are never orphaned
+            if (!level.isClientSide) {
+                Direction exhaustDir = state.getValue(FACING).getOpposite();
+                BlockPos nozzlePos = pos.relative(exhaustDir, 2);
+                BlockPos pipePos = pos.relative(exhaustDir);
+                if (level.getBlockState(nozzlePos).is(RocketBlocks.ENGINE_NOZZLE.get())) {
+                    level.destroyBlock(nozzlePos, true);
+                }
+                if (level.getBlockState(pipePos).is(RocketBlocks.ENGINE_PIPES.get())) {
+                    level.destroyBlock(pipePos, true);
+                }
+                mountBe.nozzleType = 0;
+                mountBe.hasPipes = false;
+                mountBe.setChanged();
+                mountBe.sendData();
+            }
+        }
+        return IWrenchable.super.onWrenched(state, context);
+    }
+
+    @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
         if (state.getBlock() != newState.getBlock()) {
-            Direction facing = state.getValue(FACING);
-            Direction exhaustDir = facing.getOpposite();
-            BlockPos pipePos = pos.relative(exhaustDir);
-            BlockPos nozzlePos = pos.relative(exhaustDir, 2);
+            if (!level.isClientSide) {
+                Direction facing = state.getValue(FACING);
+                Direction exhaustDir = facing.getOpposite();
+                BlockPos pipePos = pos.relative(exhaustDir);
+                BlockPos nozzlePos = pos.relative(exhaustDir, 2);
 
-            if (level.getBlockState(pipePos).is(RocketBlocks.ENGINE_PIPES.get())) {
-                level.destroyBlock(pipePos, true);
-            }
-            if (level.getBlockState(nozzlePos).is(RocketBlocks.ENGINE_NOZZLE.get())) {
-                level.destroyBlock(nozzlePos, true);
+                if (level.getBlockState(pipePos).is(RocketBlocks.ENGINE_PIPES.get())) {
+                    level.destroyBlock(pipePos, true);
+                }
+                if (level.getBlockState(nozzlePos).is(RocketBlocks.ENGINE_NOZZLE.get())) {
+                    level.destroyBlock(nozzlePos, true);
+                }
             }
 
             IBE.onRemove(state, level, pos, newState);

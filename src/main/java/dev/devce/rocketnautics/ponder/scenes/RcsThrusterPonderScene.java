@@ -20,17 +20,19 @@ public final class RcsThrusterPonderScene {
 	public static void show(SceneBuilder scene, SceneBuildingUtil util) {
 		scene.title("rcs_thruster", "RCS Thruster: Spacecraft Attitude Control");
 		scene.configureBasePlate(0, 0, 5);
-		BlockPos rcs = util.grid().at(0, 1, 2), lever = util.grid().at(0, 1, 3);
+		BlockPos rcs = util.grid().at(0, 1, 2), tank = util.grid().at(1, 1, 2), lever = util.grid().at(0, 1, 3);
 		scene.world().showSection(util.select().everywhere(), Direction.DOWN);
 		scene.world().setBlocks(util.select().layersFrom(1), Blocks.AIR.defaultBlockState(), false);
 		scene.world().setBlock(rcs, RocketBlocks.RCS_THRUSTER.getDefaultState()
 				.setValue(net.minecraft.world.level.block.DirectionalBlock.FACING, Direction.WEST), false);
+		scene.world().setBlock(tank, RocketBlocks.RCS_TANK.getDefaultState(), false);
 		scene.world().setBlock(lever, AllBlocks.ANALOG_LEVER.getDefaultState(), false);
 		PonderSceneSupport.setAnalogLever(scene, util, lever, 0);
 		scene.idle(20);
 		showText(scene, util, "text_1", rcs);
 		scene.idle(120);
-		showText(scene, util, "text_2", rcs);
+		scene.overlay().showOutline(PonderPalette.BLUE, "rcs_supply", util.select().fromTo(0, 1, 2, 1, 1, 2), 110);
+		showText(scene, util, "text_2", tank);
 		scene.idle(120);
 		PonderSceneSupport.setAnalogLever(scene, util, lever, 5);
 		setBurning(scene, util, rcs, true);
@@ -63,8 +65,9 @@ public final class RcsThrusterPonderScene {
 
 		scene.addKeyframe();
 		scene.world().setBlock(rcs, Blocks.AIR.defaultBlockState(), false);
+		scene.world().setBlock(tank, Blocks.AIR.defaultBlockState(), false);
 		BlockPos core = util.grid().at(2, 1, 2);
-		scene.world().setBlock(core, AllBlocks.INDUSTRIAL_IRON_BLOCK.getDefaultState(), false);
+		scene.world().setBlock(core, RocketBlocks.RCS_TANK.getDefaultState(), false);
 		rcs(scene, util, 1, 1, 2, Direction.WEST);
 		rcs(scene, util, 3, 1, 2, Direction.EAST);
 		rcs(scene, util, 2, 1, 1, Direction.NORTH);

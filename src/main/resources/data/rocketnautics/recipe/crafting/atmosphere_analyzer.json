@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": {
+      "item": "minecraft:glass_pane"
+    },
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "C": {
+      "item": "minecraft:clock"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    }
+  },
+  "pattern": [
+    " G ",
+    "TCT",
+    " E "
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:atmosphere_analyzer"
+  }
+}

@@ -18,11 +18,11 @@ final class AeronauticsAccess implements ShipAccess {
    private final ShipNavigationHold navigationHold;
    private boolean warned;
 
-   AeronauticsAccess(TransitService transit, boolean aeroportals) {
+   AeronauticsAccess(TransitService transit, boolean dimensionalSable) {
       this.transit = transit;
-      this.transfer = aeroportals ? new AeroTransfer(transit) : null;
-      this.navigationHold = aeroportals ? new ShipNavigationHold() : null;
-      if (aeroportals) {
+      this.transfer = dimensionalSable ? new AeroTransfer(transit) : null;
+      this.navigationHold = dimensionalSable ? new ShipNavigationHold() : null;
+      if (dimensionalSable) {
          new ShipAscentLimiter(transit);
       }
    }
@@ -42,9 +42,9 @@ final class AeronauticsAccess implements ShipAccess {
          }
 
          for (ServerSubLevel sub : present) {
-            if (!sub.isRemoved() && !this.transfer.held(sub) && !this.transit.onCooldown(sub.getUniqueId(), now) && !this.waiting(sub)) {
+            if (!sub.isRemoved() && !this.transfer.held(sub) && !this.transit.onCooldown(sub.getUniqueId(), now)) {
                TransitService.Route route = this.transit.route(sub.getLevel());
-               if (route != null && sub.logicalPose().position().y() >= route.triggerY()) {
+               if (route != null && sub.logicalPose().position().y() >= route.triggerY() && !this.waiting(sub)) {
                   this.transfer.move(sub, route, now);
                }
             }
@@ -76,15 +76,25 @@ final class AeronauticsAccess implements ShipAccess {
       }
    }
 
+   void clear() {
+      if (this.transfer != null) {
+         this.transfer.clear();
+      }
+   }
+
    @Override
    public boolean handleEntity(Entity entity, TransitService.Route route, long now) {
+      if (!TransitConfig.SHIPS.get()) {
+         return false;
+      }
+
       SubLevel containing = Sable.HELPER.getContaining(entity);
       if (containing != null) {
          return true;
       }
 
-      SubLevel sub = resolveTrackingSubLevel(entity);
-      if (!(sub instanceof ServerSubLevel ship) || ship.isRemoved()) {
+      ServerSubLevel ship = this.navigationShip(entity);
+      if (ship == null || ship.isRemoved()) {
          return false;
       }
 
@@ -114,11 +124,27 @@ final class AeronauticsAccess implements ShipAccess {
    }
 
    private static SubLevel resolveTrackingSubLevel(Entity entity) {
+      if (entity.isPassenger() && entity.getVehicle() != null) {
+         SubLevel vehicleSub = Sable.HELPER.getContaining(entity.getVehicle());
+         if (vehicleSub != null && !vehicleSub.isRemoved()) {
+            return vehicleSub;
+         }
+      }
       SubLevel sub = Sable.HELPER.getTrackingOrVehicleSubLevel(entity);
       if (sub == null) {
          SubLevel last = Sable.HELPER.getLastTrackingSubLevel(entity);
-         if (last != null && !last.isRemoved() && last.boundingBox().toMojang().inflate(1.0).intersects(entity.getBoundingBox())) {
+         if (last != null && !last.isRemoved() && last.boundingBox().toMojang().inflate(1.5).intersects(entity.getBoundingBox())) {
             sub = last;
+         }
+      }
+      if (sub == null && entity.level() instanceof ServerLevel sl) {
+         ServerSubLevelContainer container = SubLevelContainer.getContainer(sl);
+         if (container != null) {
+            for (SubLevel candidate : container.getAllSubLevels()) {
+               if (!candidate.isRemoved() && candidate.boundingBox().toMojang().inflate(1.5).intersects(entity.getBoundingBox())) {
+                  return candidate;
+               }
+            }
          }
       }
 
@@ -126,11 +152,14 @@ final class AeronauticsAccess implements ShipAccess {
    }
 
    private static double worldAltitude(Entity entity, boolean canMoveShips) {
+      if (!TransitConfig.SHIPS.get()) {
+         return TransitConfig.ENTITIES.get() ? entity.getY() : Double.NaN;
+      }
       SubLevel containing = Sable.HELPER.getContaining(entity);
       SubLevel sub = containing != null ? containing : resolveTrackingSubLevel(entity);
       if (sub == null) {
          return TransitConfig.ENTITIES.get() ? entity.getY() : Double.NaN;
-      } else if (!sub.isRemoved() && canMoveShips && TransitConfig.SHIPS.get()) {
+      } else if (!sub.isRemoved() && canMoveShips) {
          return containing != null ? sub.logicalPose().position().y() : Math.max(entity.getY(), sub.logicalPose().position().y());
       } else {
          return Double.NaN;
@@ -177,12 +206,12 @@ final class AeronauticsAccess implements ShipAccess {
    }
 
    @Override
-   public boolean navigate(Entity entity, TransitService.Route route, long now) {
+   public boolean navigate(Entity entity, TransitService.Route route, long now, int tierOverride) {
       ServerSubLevel ship = this.navigationShip(entity);
       if (ship != null && this.transfer != null && !this.transfer.held(ship)) {
          double arrival = Sable.HELPER.getContaining(entity) != null ? route.arrivalY() : ship.logicalPose().position().y() + route.arrivalY() - entity.getY();
          List<ServerSubLevel> group = this.transfer.group(ship);
-         boolean moved = this.transfer.move(ship, route, now, arrival);
+         boolean moved = this.transfer.move(ship, route, now, arrival, tierOverride);
          if (moved) {
             this.navigationHold.transferred(group);
          }
@@ -221,7 +250,7 @@ final class AeronauticsAccess implements ShipAccess {
    private void warn() {
       if (!this.warned) {
          this.warned = true;
-         TransitService.LOGGER.warn("Install AeroPortals 1.4.1 to enable whole-ship Astra Transit. Ship passengers will stay with their ship.");
+         TransitService.LOGGER.warn("Dimensional Sable is required to enable whole-ship Astra Transit. Ship passengers will stay with their ship.");
       }
    }
 }

@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.devce.rocketnautics.mixin",
+  "plugin": "dev.devce.rocketnautics.mixin.RocketMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "BacktankUtilMixin",
@@ -9,7 +10,11 @@
     "DivingHelmetItemMixin",
     "FluidTankBlockEntityMixin",
     "LivingEntityMixin",
-    "MergedMassTrackerMixin"
+    "MergedMassTrackerMixin",
+    "mekanism.TileEntityTransmitterMixin",
+    "mekanism.TileEntityUpdateableMixin",
+    "mekanism.TransmitterClientNetworkGuardMixin",
+    "mekanism.TransmitterContentsUpdateTagMixin"
   ],
   "client": [
     "PlayerRendererMixin",
@@ -17,7 +22,19 @@
     "PlayerModelMixin",
     "RemainingAirOverlayMixin",
     "MoonSkyBackdropMixin",
-    "SeamlessTransitionMixin"
+    "SeamlessTransitionMixin",
+    "mekanism.client.BlockBoundingMixin",
+    "mekanism.client.BlockTransmitterMixin",
+    "mekanism.client.MekanismRendererMixin",
+    "mekanism.client.PacketUpdateTileMixin",
+    "mekanism.client.RenderEnergyCubeMixin",
+    "mekanism.client.RenderFluidTankMixin",
+    "mekanism.client.RenderLogisticalTransporterMixin",
+    "mekanism.client.RenderMechanicalPipeMixin",
+    "mekanism.client.RenderPressurizedTubeMixin",
+    "mekanism.client.RenderThermodynamicConductorMixin",
+    "mekanism.client.RenderTransmitterBaseMixin",
+    "mekanism.client.RenderUniversalCableMixin"
   ],
   "injectors": {
     "defaultRequire": 1

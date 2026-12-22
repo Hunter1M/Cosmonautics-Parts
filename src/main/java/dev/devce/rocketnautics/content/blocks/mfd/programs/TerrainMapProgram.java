@@ -1,5 +1,6 @@
 package dev.devce.rocketnautics.content.blocks.mfd.programs;
 
+import dev.devce.rocketnautics.content.blocks.MFDBlock;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDBlockEntity;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDCanvas;
 import dev.devce.rocketnautics.content.blocks.mfd.MFDProgram;
@@ -7,6 +8,7 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -21,19 +23,26 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class TerrainMapProgram implements MFDProgram {
 
     private static final int BUFFER_SIZE = 64 * 64;
-    private final int[] cachedMap = new int[BUFFER_SIZE];
-    private final int[] cachedHeights = new int[BUFFER_SIZE];
-    private final Map<BlockState, Integer> colorCache = new ConcurrentHashMap<>();
+    private static final class MapCache {
+        final int[] cachedMap = new int[BUFFER_SIZE];
+        final int[] cachedHeights = new int[BUFFER_SIZE];
+        long lastScanTime = 0;
+        long lastOverlayRenderTime = 0;
+        int lastCenterX = Integer.MIN_VALUE;
+        int lastCenterZ = Integer.MIN_VALUE;
+        int lastCenterY = Integer.MIN_VALUE;
+        int lastQuantizedYaw = Integer.MIN_VALUE;
+    }
 
-    private long lastScanTime = 0;
-    private int lastCenterX = Integer.MIN_VALUE;
-    private int lastCenterZ = Integer.MIN_VALUE;
-    private int lastCenterY = Integer.MIN_VALUE;
+    private final Map<MFDBlockEntity, MapCache> caches = new WeakHashMap<>();
+    private final MapCache fallbackCache = new MapCache();
+    private final Map<BlockState, Integer> colorCache = new ConcurrentHashMap<>();
 
     @Override
     public String getName() {
@@ -52,6 +61,8 @@ public class TerrainMapProgram implements MFDProgram {
             renderStandby(canvas);
             return;
         }
+
+        MapCache cache = blockEntity != null ? caches.computeIfAbsent(blockEntity, ignored -> new MapCache()) : fallbackCache;
 
         int centerX;
         int centerY;
@@ -73,9 +84,15 @@ public class TerrainMapProgram implements MFDProgram {
             centerX = blockEntity.getBlockPos().getX();
             centerY = blockEntity.getBlockPos().getY();
             centerZ = blockEntity.getBlockPos().getZ();
-            headingYaw = blockEntity.getBlockState().hasProperty(BlockStateProperties.HORIZONTAL_FACING)
-                    ? blockEntity.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING).toYRot()
-                    : 0.0f;
+            BlockState bs = blockEntity.getBlockState();
+            if (bs.hasProperty(MFDBlock.FACING)) {
+                Direction d = bs.getValue(MFDBlock.FACING);
+                headingYaw = d.getAxis().isHorizontal() ? d.toYRot() : 0.0f;
+            } else if (bs.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                headingYaw = bs.getValue(BlockStateProperties.HORIZONTAL_FACING).toYRot();
+            } else {
+                headingYaw = 0.0f;
+            }
         } else if (mc.player != null) {
             centerX = mc.player.getBlockX();
             centerY = mc.player.getBlockY();
@@ -87,19 +104,32 @@ public class TerrainMapProgram implements MFDProgram {
         }
 
         long now = System.currentTimeMillis();
-        boolean positionChanged = Math.abs(centerX - lastCenterX) >= 1
-                || Math.abs(centerZ - lastCenterZ) >= 1
-                || Math.abs(centerY - lastCenterY) >= 2;
+        boolean positionChanged = Math.abs(centerX - cache.lastCenterX) >= 1
+                || Math.abs(centerZ - cache.lastCenterZ) >= 1
+                || Math.abs(centerY - cache.lastCenterY) >= 2;
+        long elapsed = now - cache.lastScanTime;
+        boolean scanned = false;
 
-        if (positionChanged || (now - lastScanTime) > 100) {
-            scanTerrain(level, centerX, centerY, centerZ);
-            lastScanTime = now;
-            lastCenterX = centerX;
-            lastCenterZ = centerZ;
-            lastCenterY = centerY;
+        if ((elapsed >= 150 && positionChanged) || elapsed > 500 || cache.lastScanTime == 0) {
+            scanTerrain(cache, level, centerX, centerY, centerZ);
+            cache.lastScanTime = now;
+            cache.lastCenterX = centerX;
+            cache.lastCenterZ = centerZ;
+            cache.lastCenterY = centerY;
+            scanned = true;
         }
 
-        System.arraycopy(cachedMap, 0, canvas.getPixels(), 0, BUFFER_SIZE);
+        int qYaw = Math.round(headingYaw * 0.5f);
+        boolean overlayDirty = scanned
+                || qYaw != cache.lastQuantizedYaw
+                || (now - cache.lastOverlayRenderTime) >= 100L;
+        if (!overlayDirty) {
+            return;
+        }
+        cache.lastQuantizedYaw = qYaw;
+        cache.lastOverlayRenderTime = now;
+
+        System.arraycopy(cache.cachedMap, 0, canvas.getPixels(), 0, BUFFER_SIZE);
         canvas.markDirty();
 
         for (int i = 0; i < 64; i += 2) {
@@ -111,7 +141,7 @@ public class TerrainMapProgram implements MFDProgram {
         drawShipArrow(canvas, 32, 32, headingYaw);
     }
 
-    private void scanTerrain(Level level, int centerX, int centerY, int centerZ) {
+    private void scanTerrain(MapCache cache, Level level, int centerX, int centerY, int centerZ) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
         int startX = centerX - 32;
@@ -124,14 +154,14 @@ public class TerrainMapProgram implements MFDProgram {
                 int idx = dz * 64 + dx;
 
                 if (!level.hasChunkAt(wx, wz)) {
-                    cachedMap[idx] = 0xFF080C14;
-                    cachedHeights[idx] = centerY;
+                    cache.cachedMap[idx] = 0xFF080C14;
+                    cache.cachedHeights[idx] = centerY;
                     continue;
                 }
 
                 int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, wx, wz);
                 boolean isUnderground = centerY < surfaceY - 3;
-                int searchTop = isUnderground ? Math.min(centerY + 2, surfaceY) : Math.max(centerY, surfaceY);
+                int searchTop = isUnderground ? Math.min(centerY + 2, surfaceY) : surfaceY;
                 int searchBottom = Math.max(level.getMinBuildHeight(), searchTop - 64);
 
                 pos.set(wx, searchTop, wz);
@@ -164,7 +194,7 @@ public class TerrainMapProgram implements MFDProgram {
                     foundY = searchBottom;
                 }
 
-                cachedHeights[idx] = foundY;
+                cache.cachedHeights[idx] = foundY;
                 pos.set(wx, foundY, wz);
                 int baseCol = resolveBlockColor(foundState, level, pos);
 
@@ -173,15 +203,15 @@ public class TerrainMapProgram implements MFDProgram {
                     baseCol = shadeColor(baseCol, depthShade);
                 }
 
-                cachedMap[idx] = baseCol;
+                cache.cachedMap[idx] = baseCol;
             }
         }
 
         for (int dz = 0; dz < 64; dz++) {
             for (int dx = 0; dx < 64; dx++) {
                 int idx = dz * 64 + dx;
-                int y = cachedHeights[idx];
-                int northY = (dz > 0) ? cachedHeights[(dz - 1) * 64 + dx] : y;
+                int y = cache.cachedHeights[idx];
+                int northY = (dz > 0) ? cache.cachedHeights[(dz - 1) * 64 + dx] : y;
                 int dy = y - northY;
 
                 if (dy != 0) {
@@ -191,7 +221,7 @@ public class TerrainMapProgram implements MFDProgram {
                     } else {
                         factor = Math.max(0.65f, 1.0f + dy * 0.12f);
                     }
-                    cachedMap[idx] = shadeColor(cachedMap[idx], factor);
+                    cache.cachedMap[idx] = shadeColor(cache.cachedMap[idx], factor);
                 }
             }
         }
@@ -212,6 +242,9 @@ public class TerrainMapProgram implements MFDProgram {
             }
         } catch (Throwable ignored) {}
 
+        if (colorCache.size() > 1024) {
+            colorCache.clear();
+        }
         return colorCache.computeIfAbsent(state, s -> {
             ResourceLocation id = BuiltInRegistries.BLOCK.getKey(s.getBlock());
             int hash = id.hashCode();

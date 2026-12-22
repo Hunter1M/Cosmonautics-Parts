@@ -6,10 +6,14 @@ import dev.devce.rocketnautics.client.RocketClientHooks;
 import dev.devce.rocketnautics.content.blocks.SputnikBlockEntity;
 import dev.devce.rocketnautics.content.items.JetpackItem;
 import dev.devce.rocketnautics.content.items.LegThrustersItem;
+import dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikGraph;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikCommsRequestPayload;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikCommsStatusPayload;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenRequestPayload;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikSaveGraphPayload;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikSaveResultPayload;
 import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -30,11 +34,38 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class NetworkHandler {
-    private static final double MAX_SPUTNIK_REACH_SQR = 64.0 * 64.0;
+    private static final double MAX_SPUTNIK_REACH_SQR = 24.0 * 24.0;
     private static final int MAX_GRAPH_BYTES = 256 * 1024;
     private static final double MAX_FREE_MOTION_SPEED_SQR = 50.0 * 50.0;
+    private static final Map<UUID, Long> LAST_SPUTNIK_OPEN_MS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> LAST_SPUTNIK_SAVE_MS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> LAST_SPUTNIK_COMMS_MS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> LAST_FREE_MOTION_MS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> LAST_ORBITAL_ACTION_MS = new ConcurrentHashMap<>();
+
+    public static void clearPlayerState(UUID uuid) {
+        if (uuid == null) return;
+        LAST_SPUTNIK_OPEN_MS.remove(uuid);
+        LAST_SPUTNIK_SAVE_MS.remove(uuid);
+        LAST_SPUTNIK_COMMS_MS.remove(uuid);
+        LAST_FREE_MOTION_MS.remove(uuid);
+        LAST_ORBITAL_ACTION_MS.remove(uuid);
+    }
+
+    public static void clearAllRateLimits() {
+        LAST_SPUTNIK_OPEN_MS.clear();
+        LAST_SPUTNIK_SAVE_MS.clear();
+        LAST_SPUTNIK_COMMS_MS.clear();
+        LAST_FREE_MOTION_MS.clear();
+        LAST_ORBITAL_ACTION_MS.clear();
+    }
 
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
@@ -83,12 +114,6 @@ public class NetworkHandler {
         );
 
         registrar.playToServer(
-            SputnikNodeSyncPayload.TYPE,
-            SputnikNodeSyncPayload.CODEC,
-            (payload, context) -> context.enqueueWork(() -> handleSputnikSync(context.player(), payload.pos(), payload.graphData()))
-        );
-
-        registrar.playToServer(
             SputnikOpenRequestPayload.TYPE,
             SputnikOpenRequestPayload.CODEC,
             (payload, context) -> context.enqueueWork(() -> handleSputnikOpenRequest(context.player(), payload.pos()))
@@ -111,6 +136,32 @@ public class NetworkHandler {
         );
 
         registrar.playToClient(
+            SputnikSaveResultPayload.TYPE,
+            SputnikSaveResultPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> {
+                if (FMLEnvironment.dist == Dist.CLIENT) {
+                    RocketClientHooks.handleSputnikSaveResult(payload);
+                }
+            })
+        );
+
+        registrar.playToServer(
+            SputnikCommsRequestPayload.TYPE,
+            SputnikCommsRequestPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> handleSputnikCommsRequest(context.player(), payload.pos()))
+        );
+
+        registrar.playToClient(
+            SputnikCommsStatusPayload.TYPE,
+            SputnikCommsStatusPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> {
+                if (FMLEnvironment.dist == Dist.CLIENT) {
+                    RocketClientHooks.handleSputnikCommsStatus(payload);
+                }
+            })
+        );
+
+        registrar.playToClient(
             PlayAudioPayload.TYPE,
             PlayAudioPayload.CODEC,
             (payload, context) -> context.enqueueWork(() -> {
@@ -119,6 +170,77 @@ public class NetworkHandler {
                 }
             })
         );
+
+        registrar.playToServer(
+            OrbitalMachineActionPayload.TYPE,
+            OrbitalMachineActionPayload.CODEC,
+            (payload, context) -> context.enqueueWork(() -> handleOrbitalMachineAction(context.player(), payload))
+        );
+    }
+
+    private static void handleOrbitalMachineAction(Player player, OrbitalMachineActionPayload payload) {
+        if (!(player instanceof ServerPlayer sp) || sp.isSpectator()) return;
+        long now = System.currentTimeMillis();
+        Long last = LAST_ORBITAL_ACTION_MS.get(sp.getUUID());
+        if (last != null && now - last < 50L) return;
+        LAST_ORBITAL_ACTION_MS.put(sp.getUUID(), now);
+
+        ServerLevel level = sp.serverLevel();
+        BlockPos pos = payload.pos();
+        if (!level.isLoaded(pos)) return;
+        Vec3 worldCenter = Sable.HELPER.projectOutOfSubLevel(level, Vec3.atCenterOf(pos));
+        if (sp.distanceToSqr(worldCenter) > 64.0) return;
+
+        var be = level.getBlockEntity(pos);
+        boolean acted = false;
+        if (be instanceof dev.devce.rocketnautics.content.blocks.railgun.CargoRailgunBlockEntity rg) {
+            if (!(sp.containerMenu instanceof dev.devce.rocketnautics.content.blocks.railgun.CargoRailgunMenu m)
+                    || !pos.equals(m.getBlockPos())) {
+                return;
+            }
+            switch (payload.action()) {
+                case OrbitalMachineActionPayload.ACTION_SET_CHANNEL -> { rg.setChannel(payload.value()); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_TOGGLE_MODE -> { rg.toggleSendMode(); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_TOGGLE_CHUNK_LOADER -> { rg.toggleChunkLoader(); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_LAUNCH_NOW -> acted = rg.launchNow();
+                default -> {}
+            }
+        } else if (be instanceof dev.devce.rocketnautics.content.blocks.laser_drill.OrbitalLaserDrillBlockEntity drill) {
+            if (!(sp.containerMenu instanceof dev.devce.rocketnautics.content.blocks.laser_drill.OrbitalLaserDrillMenu m)
+                    || !pos.equals(m.getBlockPos())) {
+                return;
+            }
+            switch (payload.action()) {
+                case OrbitalMachineActionPayload.ACTION_TOGGLE_ENABLED -> { drill.toggleEnabled(); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_TOGGLE_MODE -> { drill.toggleVoidStone(); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_TOGGLE_CHUNK_LOADER -> { drill.toggleChunkLoader(); acted = true; }
+                default -> {}
+            }
+        } else if (be instanceof dev.devce.rocketnautics.content.blocks.microwave.MicrowaveTransmitterBlockEntity tx) {
+            switch (payload.action()) {
+                case OrbitalMachineActionPayload.ACTION_SET_CHANNEL -> { tx.setChannel(payload.value()); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_TOGGLE_CHUNK_LOADER -> { tx.toggleChunkLoader(); acted = true; }
+                default -> {}
+            }
+        } else if (be instanceof dev.devce.rocketnautics.content.blocks.microwave.MicrowaveReceiverBlockEntity rx) {
+            switch (payload.action()) {
+                case OrbitalMachineActionPayload.ACTION_SET_CHANNEL -> { rx.setChannel(payload.value()); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_TOGGLE_CHUNK_LOADER -> { rx.toggleChunkLoader(); acted = true; }
+                default -> {}
+            }
+        } else if (be instanceof dev.devce.rocketnautics.content.blocks.gravity.GravityControllerBlockEntity gc) {
+            switch (payload.action()) {
+                case OrbitalMachineActionPayload.ACTION_SET_GRAVITY_CENTI -> { gc.setTargetGravity(payload.value() / 100.0f); acted = true; }
+                case OrbitalMachineActionPayload.ACTION_SET_RADIUS -> { gc.setRadius(payload.value()); acted = true; }
+                default -> {}
+            }
+        }
+
+        if (acted) {
+            level.playSound(null, worldCenter.x, worldCenter.y, worldCenter.z,
+                    dev.devce.rocketnautics.registry.RocketSounds.UI_BLIP.get(),
+                    net.minecraft.sounds.SoundSource.BLOCKS, 0.45f, 1.15f);
+        }
     }
 
     private static void handleFreeMotionSetup(IPayloadContext context, FreeMotionSetupPayload payload) {
@@ -136,47 +258,63 @@ public class NetworkHandler {
 
     private static void handleFreeMotionMovement(IPayloadContext context, FreeMotionPayload payload) {
         if (!(context.player() instanceof ServerPlayer player)) return;
+        if (!player.isAlive() || player.isSpectator() || player.isPassenger() || player.isSleeping()) return;
         if (!(player instanceof FreeMotionEntity fme) || !fme.is6DOFEnabled()) return;
+
+        long now = System.currentTimeMillis();
+        Long last = LAST_FREE_MOTION_MS.get(player.getUUID());
+        if (last != null && now - last < 20L) return;
+        LAST_FREE_MOTION_MS.put(player.getUUID(), now);
 
         Quaternionf q = payload.orientation();
         if (q == null || !Float.isFinite(q.x) || !Float.isFinite(q.y) || !Float.isFinite(q.z) || !Float.isFinite(q.w)) {
             return;
         }
+        float normSq = q.lengthSquared();
+        if (!Float.isFinite(normSq) || normSq < 0.5f || normSq > 1.5f) {
+            return;
+        }
+        Quaternionf normalizedQ = new Quaternionf(q).normalize();
+
+        Vector3f thrust = payload.thrustStrength();
+        if (thrust == null || !Float.isFinite(thrust.x) || !Float.isFinite(thrust.y) || !Float.isFinite(thrust.z)) {
+            return;
+        }
+        Vector3f clampedThrust = new Vector3f(
+                Math.clamp(thrust.x, -4.0f, 4.0f),
+                Math.clamp(thrust.y, -4.0f, 4.0f),
+                Math.clamp(thrust.z, -4.0f, 4.0f)
+        );
 
         Vec3 vel = new Vec3(payload.deltaMovement());
         if (!Double.isFinite(vel.x) || !Double.isFinite(vel.y) || !Double.isFinite(vel.z) || vel.lengthSqr() > MAX_FREE_MOTION_SPEED_SQR) {
             return;
         }
 
-        fme.setOrientation(q);
+        fme.setOrientation(normalizedQ);
         player.setDeltaMovement(vel);
 
         FreeMotionSyncPayload sync = new FreeMotionSyncPayload(
                 player.getId(),
                 fme.is6DOFEnabled(),
                 fme.isAmbulant(),
-                q,
-                payload.thrustStrength()
+                normalizedQ,
+                clampedThrust
         );
 
-        for (ServerPlayer target : player.serverLevel().players()) {
-            if (target == player) continue;
-            PacketDistributor.sendToPlayer(target, sync);
-        }
-    }
-
-    private static void handleSputnikSync(Player player, BlockPos pos, CompoundTag graphData) {
-        SputnikBlockEntity sputnik = findReachableSputnik(player, pos);
-        if (sputnik != null && sputnik.getLevel() != null) {
-            sputnik.setChanged();
-            sputnik.getLevel().sendBlockUpdated(pos, sputnik.getBlockState(), sputnik.getBlockState(), 3);
-        }
+        PacketDistributor.sendToPlayersTrackingEntity(player, sync);
     }
 
     private static void handleSputnikOpenRequest(Player player, BlockPos pos) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
+        long now = System.currentTimeMillis();
+        Long last = LAST_SPUTNIK_OPEN_MS.get(serverPlayer.getUUID());
+        if (last != null && now - last < 200L) return;
+        LAST_SPUTNIK_OPEN_MS.put(serverPlayer.getUUID(), now);
+
         SputnikBlockEntity sputnik = findReachableSputnik(serverPlayer, pos);
         if (sputnik != null) {
+            sputnik.claimIfUnowned(serverPlayer);
             int spId = sputnik.getSputnikId();
             if (spId <= 0) {
                 spId = SputnikStorageManager.allocateId(serverPlayer.getServer());
@@ -185,26 +323,100 @@ public class NetworkHandler {
             }
             SputnikGraph graph = sputnik.getGraph();
             byte[] bytes = SputnikStorageManager.serializeToGzip(graph);
-            PacketDistributor.sendToPlayer(serverPlayer, new SputnikOpenClientPayload(pos, spId, bytes));
+            if (bytes.length > 0 && bytes.length <= MAX_GRAPH_BYTES) {
+                PacketDistributor.sendToPlayer(serverPlayer, new SputnikOpenClientPayload(pos, spId, bytes));
+                sendCommsStatusSnapshot(serverPlayer, spId);
+            } else if (bytes.length > MAX_GRAPH_BYTES) {
+                serverPlayer.displayClientMessage(
+                        net.minecraft.network.chat.Component.literal("[Sputnik] Graph exceeds network size limit (" + (MAX_GRAPH_BYTES / 1024) + " KB).")
+                                .withStyle(net.minecraft.ChatFormatting.RED), true);
+            }
         }
+    }
+
+    private static void handleSputnikCommsRequest(Player player, BlockPos pos) {
+        if (!(player instanceof ServerPlayer serverPlayer)) return;
+        long now = System.currentTimeMillis();
+        Long last = LAST_SPUTNIK_COMMS_MS.get(serverPlayer.getUUID());
+        if (last != null && now - last < 400L) return;
+        LAST_SPUTNIK_COMMS_MS.put(serverPlayer.getUUID(), now);
+
+        SputnikBlockEntity sputnik = findReachableSputnik(serverPlayer, pos);
+        if (sputnik != null && sputnik.getSputnikId() > 0) {
+            sendCommsStatusSnapshot(serverPlayer, sputnik.getSputnikId());
+        }
+    }
+
+    private static void sendCommsStatusSnapshot(ServerPlayer serverPlayer, int sputnikId) {
+        String dim = serverPlayer.level().dimension().location().toString();
+        long gameTime = serverPlayer.level().getGameTime();
+        var packets = SputnikCommsManager.snapshotDimension(dim, gameTime, SputnikCommsStatusPayload.MAX_ENTRIES);
+        java.util.List<SputnikCommsStatusPayload.ChannelEntry> entries = new java.util.ArrayList<>(packets.size());
+        for (var p : packets) {
+            entries.add(new SputnikCommsStatusPayload.ChannelEntry(p.channel, p.senderSputnikId, p.data));
+        }
+        PacketDistributor.sendToPlayer(serverPlayer, new SputnikCommsStatusPayload(sputnikId, entries));
     }
 
     private static void handleSputnikSaveGraph(Player player, BlockPos pos, int sputnikId, byte[] graphBytes) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
-        if (graphBytes == null || graphBytes.length > MAX_GRAPH_BYTES) return;
+        long now = System.currentTimeMillis();
+        Long last = LAST_SPUTNIK_SAVE_MS.get(serverPlayer.getUUID());
+        if (last != null && now - last < 50L) {
+            PacketDistributor.sendToPlayer(serverPlayer, new SputnikSaveResultPayload(pos, sputnikId, false, "Rate limited; try again"));
+            return;
+        }
+
+        if (graphBytes == null || graphBytes.length == 0) {
+            LAST_SPUTNIK_SAVE_MS.put(serverPlayer.getUUID(), now);
+            PacketDistributor.sendToPlayer(serverPlayer, new SputnikSaveResultPayload(pos, sputnikId, false, "Empty graph payload"));
+            return;
+        }
+        if (graphBytes.length > MAX_GRAPH_BYTES) {
+            LAST_SPUTNIK_SAVE_MS.put(serverPlayer.getUUID(), now);
+            String msg = "Graph too large (max " + (MAX_GRAPH_BYTES / 1024) + " KB)";
+            serverPlayer.displayClientMessage(
+                    net.minecraft.network.chat.Component.literal("[Sputnik] " + msg + ".")
+                            .withStyle(net.minecraft.ChatFormatting.RED), true);
+            PacketDistributor.sendToPlayer(serverPlayer, new SputnikSaveResultPayload(pos, sputnikId, false, msg));
+            return;
+        }
 
         SputnikBlockEntity sputnik = findReachableSputnik(serverPlayer, pos);
-        if (sputnik == null) return;
+        if (sputnik == null) {
+            LAST_SPUTNIK_SAVE_MS.put(serverPlayer.getUUID(), now);
+            PacketDistributor.sendToPlayer(serverPlayer, new SputnikSaveResultPayload(pos, sputnikId, false, "Out of range or unauthorized"));
+            return;
+        }
 
-        int effectiveId = sputnik.getSputnikId() > 0 ? sputnik.getSputnikId() : sputnikId;
-        if (effectiveId <= 0) return;
+        SputnikGraph graph = SputnikStorageManager.deserializeFromGzipStrict(graphBytes);
+        if (graph == null) {
+            LAST_SPUTNIK_SAVE_MS.put(serverPlayer.getUUID(), now);
+            PacketDistributor.sendToPlayer(serverPlayer, new SputnikSaveResultPayload(pos, sputnik.getSputnikId(), false, "Invalid graph or exceeds limits"));
+            return;
+        }
 
-        SputnikGraph graph = SputnikStorageManager.deserializeFromGzip(graphBytes);
-        SputnikStorageManager.saveGraph(serverPlayer.getServer(), effectiveId, graph);
+        LAST_SPUTNIK_SAVE_MS.put(serverPlayer.getUUID(), now);
+        sputnik.claimIfUnowned(serverPlayer);
 
+        // Always use server-assigned ID (never trust client-provided ID to prevent cross-satellite overwrite)
+        int effectiveId = sputnik.getSputnikId();
+        if (effectiveId <= 0) {
+            effectiveId = SputnikStorageManager.allocateId(serverPlayer.getServer());
+        }
+
+        if (!SputnikStorageManager.saveGraph(serverPlayer.getServer(), effectiveId, graph)) {
+            String msg = "Failed to persist graph (exceeds size limit)";
+            serverPlayer.displayClientMessage(
+                    net.minecraft.network.chat.Component.literal("[Sputnik] " + msg + ".")
+                            .withStyle(net.minecraft.ChatFormatting.RED), true);
+            PacketDistributor.sendToPlayer(serverPlayer, new SputnikSaveResultPayload(pos, effectiveId, false, msg));
+            return;
+        }
         sputnik.setSputnikId(effectiveId);
         sputnik.setGraph(graph);
         sputnik.setChanged();
+        PacketDistributor.sendToPlayer(serverPlayer, new SputnikSaveResultPayload(pos, effectiveId, true, "Saved"));
     }
 
     private static SputnikBlockEntity findReachableSputnik(Player player, BlockPos pos) {
@@ -212,6 +424,15 @@ public class NetworkHandler {
         Level level = player.level();
         if (!level.isLoaded(pos)) return null;
         if (!(level.getBlockEntity(pos) instanceof SputnikBlockEntity sputnik) || sputnik.isRemoved()) {
+            return null;
+        }
+
+        if (!sputnik.canPlayerEdit(player)) {
+            if (player instanceof ServerPlayer sp) {
+                sp.displayClientMessage(
+                        net.minecraft.network.chat.Component.literal("[Sputnik] This flight computer belongs to another player.")
+                                .withStyle(net.minecraft.ChatFormatting.RED), true);
+            }
             return null;
         }
 

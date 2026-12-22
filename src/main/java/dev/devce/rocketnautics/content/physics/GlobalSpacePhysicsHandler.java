@@ -35,29 +35,78 @@ public class GlobalSpacePhysicsHandler {
 
             if (container == null) return;
 
+            java.util.Set<UUID> seenInDim = null;
+            boolean shouldPrune = (level.getGameTime() % 100 == 0) && !SHIP_DIMENSIONS.isEmpty();
+            if (shouldPrune) {
+                seenInDim = new java.util.HashSet<>();
+            }
+
             for (SubLevel subLevel : container.getAllSubLevels()) {
                 if (subLevel instanceof ServerSubLevel serverSubLevel) {
+                    UUID id = serverSubLevel.getUniqueId();
+                    if (serverSubLevel.isRemoved()) {
+                        removeShip(id);
+                        continue;
+                    }
+                    if (seenInDim != null) seenInDim.add(id);
                     RigidBodyHandle handle = physicsSystem.getPhysicsHandle(serverSubLevel);
                     if (handle != null && handle.isValid()) {
-                        applySonicBoom(serverSubLevel, handle, level);
+                        SHIP_DIMENSIONS.put(id, level.dimension());
+                        applySonicBoom(serverSubLevel, handle, level, timeStep);
+                    } else {
+                        removeShip(id);
                     }
                 }
+            }
+
+            if (seenInDim != null) {
+                var dim = level.dimension();
+                final java.util.Set<UUID> live = seenInDim;
+                SHIP_DIMENSIONS.entrySet().removeIf(entry -> {
+                    if (dim.equals(entry.getValue()) && !live.contains(entry.getKey())) {
+                        SUPERSONIC_SHIPS.remove(entry.getKey());
+                        LAST_SHIPS_VELOCITIES.remove(entry.getKey());
+                        return true;
+                    }
+                    return false;
+                });
             }
         });
     }
 
     private static final Map<UUID, Boolean> SUPERSONIC_SHIPS = new ConcurrentHashMap<>();
     private static final Map<UUID, Vector3d> LAST_SHIPS_VELOCITIES = new ConcurrentHashMap<>();
+    private static final Map<UUID, net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>> SHIP_DIMENSIONS = new ConcurrentHashMap<>();
+
+    public static void removeShip(UUID uuid) {
+        if (uuid != null) {
+            SUPERSONIC_SHIPS.remove(uuid);
+            LAST_SHIPS_VELOCITIES.remove(uuid);
+            SHIP_DIMENSIONS.remove(uuid);
+        }
+    }
+
+    public static void clearDimension(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+        if (dimension == null) return;
+        SHIP_DIMENSIONS.entrySet().removeIf(entry -> {
+            if (dimension.equals(entry.getValue())) {
+                SUPERSONIC_SHIPS.remove(entry.getKey());
+                LAST_SHIPS_VELOCITIES.remove(entry.getKey());
+                return true;
+            }
+            return false;
+        });
+    }
 
     public static void clear() {
         SUPERSONIC_SHIPS.clear();
         LAST_SHIPS_VELOCITIES.clear();
+        SHIP_DIMENSIONS.clear();
     }
 
-    private static void applySonicBoom(ServerSubLevel subLevel, RigidBodyHandle handle, ServerLevel level) {
+    private static void applySonicBoom(ServerSubLevel subLevel, RigidBodyHandle handle, ServerLevel level, double timeStep) {
         if (!dev.devce.rocketnautics.RocketConfig.SERVER.boomEnabled.get() || !handle.isValid()) {
-            SUPERSONIC_SHIPS.remove(subLevel.getUniqueId());
-            LAST_SHIPS_VELOCITIES.remove(subLevel.getUniqueId());
+            removeShip(subLevel.getUniqueId());
             return;
         }
 
@@ -68,27 +117,25 @@ public class GlobalSpacePhysicsHandler {
         try {
             velocity = new Vector3d(handle.getLinearVelocity());
         } catch (RuntimeException e) {
-            SUPERSONIC_SHIPS.remove(subLevel.getUniqueId());
-            LAST_SHIPS_VELOCITIES.remove(subLevel.getUniqueId());
+            removeShip(subLevel.getUniqueId());
             return;
         }
         double speed = velocity.length();
-        
-        // Mach 1 is configured by the server settings (default: 80.0 blocks per second).
-        // Hysteresis allows re-triggering if it slows down below 85% of Mach 1
+
+        // Mach 1 is configured by the server settings (default: 166.0 blocks/s).
+        // Hysteresis allows re-triggering if it slows down below 85% of Mach 1.
         double mach1 = dev.devce.rocketnautics.RocketConfig.SERVER.sonicBoomSpeedThreshold.get();
         double machReset = mach1 * 0.85;
-        
+
         UUID uuid = subLevel.getUniqueId();
         boolean wasSupersonic = SUPERSONIC_SHIPS.getOrDefault(uuid, false);
 
         // Filter out extreme acceleration jumps typical of creative physics gun drags / teleports
-        Vector3d lastVel = LAST_SHIPS_VELOCITIES.get(uuid);
-        LAST_SHIPS_VELOCITIES.put(uuid, new Vector3d(velocity));
-        
+        Vector3d lastVel = LAST_SHIPS_VELOCITIES.put(uuid, new Vector3d(velocity));
+
         boolean abnormalAcceleration = false;
-        if (lastVel != null) {
-            double accel = new Vector3d(velocity).sub(lastVel).length() * 20.0; // accel in m/s^2 (20 ticks/sec)
+        if (lastVel != null && timeStep > 1e-6 && Double.isFinite(timeStep)) {
+            double accel = new Vector3d(velocity).sub(lastVel).length() / timeStep;
             if (accel > 150.0) {
                 abnormalAcceleration = true;
             }
@@ -97,11 +144,9 @@ public class GlobalSpacePhysicsHandler {
         }
 
         if (speed >= mach1) {
-            if (!wasSupersonic) {
+            if (!wasSupersonic && !abnormalAcceleration) {
                 SUPERSONIC_SHIPS.put(uuid, true);
-                if (!abnormalAcceleration) {
-                    triggerSonicBoomEffects(subLevel, level, worldPos, velocity);
-                }
+                triggerSonicBoomEffects(subLevel, level, worldPos, velocity);
             }
         } else if (speed < machReset) {
             if (wasSupersonic) {
@@ -141,9 +186,9 @@ public class GlobalSpacePhysicsHandler {
         dir.cross(u, v).normalize();
         dir.cross(v, u).normalize();
 
-        // Expand shockwave rings of cloud particles
-        for (double radius = 1.5; radius <= 8.5; radius += 1.75) {
-            int points = (int) (radius * 10);
+        // Expand shockwave rings of cloud particles (bounded packet count: 2 rings x 8 points)
+        for (double radius = 3.0; radius <= 7.0; radius += 4.0) {
+            int points = 8;
             for (int i = 0; i < points; i++) {
                 double angle = (2.0 * Math.PI * i) / points;
                 double dx = (u.x * Math.cos(angle) + v.x * Math.sin(angle)) * radius;
@@ -155,8 +200,8 @@ public class GlobalSpacePhysicsHandler {
                         worldPos.x() + dx,
                         worldPos.y() + dy,
                         worldPos.z() + dz,
-                        1,
-                        0.15, 0.15, 0.15,
+                        2,
+                        0.2, 0.2, 0.2,
                         0.02
                 );
             }

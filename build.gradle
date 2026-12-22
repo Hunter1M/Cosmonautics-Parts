@@ -135,13 +135,18 @@ dependencies {
     }
     implementation("dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}:${sable_companion_version}")
 
-    // Optional Ad Astra + AeroPortals planetary transit integration (never bundled)
+    // Bundled Dimensional Sable (MIT) via NeoForge jarJar for cross-dimension ship warping.
+    // Use the exact pinned version: Modrinth's Maven answers 404 to HEAD on maven-metadata.xml,
+    // so dynamic version ranges fail dependency resolution on clean builds.
+    implementation("maven.modrinth:dimensional-sable:${dimensional_sable_version}")
+    jarJar("maven.modrinth:dimensional-sable:${dimensional_sable_version}")
+
+    // Optional Ad Astra planetary transit integration (never bundled)
     compileOnly "maven.modrinth:ad-astra:${ad_astra_version}"
     compileOnly "maven.modrinth:resourceful-lib:${resourceful_lib_version}"
     compileOnly "maven.modrinth:common-storage-lib:${common_storage_lib_version}"
-    compileOnly "com.breakinblocks.aeroportals:aeroportals:${aeroportals_version}"
+    compileOnly("maven.modrinth:mekanism:${mekanism_version}") { transitive = false }
 
-    implementation("dev.ryanhcode.offroad:offroad-neoforge-${minecraft_version}:${offroad_version}") { transitive = false }
     implementation("dev.simulated_team.simulated:simulated-neoforge-${minecraft_version}:${simulated_version}") { transitive = false }
     implementation("dev.eriksonn.aeronautics:aeronautics-neoforge-${minecraft_version}:${aeronautics_version}") { transitive = false }
 
@@ -156,11 +161,6 @@ dependencies {
     runtimeOnly("cc.tweaked:cc-tweaked-${minecraft_version}-forge:${cc_version}")
 
     shade("org.luaj:luaj-jse:3.0.1")
-
-// TODO: fix loading
-
-//    runtimeOnly("net.caffeinemc:sodium-neoforge:${sodium_version}")
-//    runtimeOnly("maven.modrinth:sodium:mc1.21.1-0.8.12-alpha.1-neoforge")
 
     runtimeOnly("maven.modrinth:iris:${iris_version}")
     compileOnly("maven.modrinth:iris:${iris_version}")
@@ -183,7 +183,7 @@ tasks.named('test', Test) {
 // Generates an empty manifest file expected by the NeoForge moddev plugin.
 tasks.register('generateDummyArtifactManifest') {
     doLast {
-        def manifestFile = file("${buildDir}/moddev/nfrt_artifact_manifest.properties")
+        def manifestFile = layout.buildDirectory.file('moddev/nfrt_artifact_manifest.properties').get().asFile
         manifestFile.parentFile.mkdirs()
         if (!manifestFile.exists()) {
             manifestFile.createNewFile()
@@ -197,6 +197,26 @@ tasks.named('createMinecraftArtifacts') {
 
 shadowJar {
     archiveClassifier.set('')
+    dependsOn tasks.named('jarJar')
+    from(tasks.named('jarJar'))
+    from(rootProject.file('LICENSE')) {
+        into 'META-INF'
+        rename { 'LICENSE-rocketnautics.txt' }
+    }
+    from(rootProject.file('NOTICE')) {
+        into 'META-INF'
+        rename { 'NOTICE-rocketnautics.txt' }
+    }
+    from(rootProject.file('CREDITS.md')) {
+        into 'META-INF'
+        rename { 'CREDITS-rocketnautics.txt' }
+    }
+    exclude 'lua.class', 'luac.class', 'luajc.class', 'luajc$*.class'
+    // Preserve all upstream dependency license and notice files instead of excluding them
+    append 'META-INF/LICENSE'
+    append 'META-INF/LICENSE.txt'
+    append 'META-INF/NOTICE'
+    append 'META-INF/NOTICE.txt'
     configurations = [project.configurations.shade]
     relocate 'org.luaj', 'dev.devce.rocketnautics.shaded.luaj'
     mergeServiceFiles()
@@ -206,11 +226,21 @@ shadowJar {
     }
 }
 
-tasks.named('jar') {
-    finalizedBy('shadowJar')
-}
-
 tasks.named('jar', Jar).configure {
+    archiveClassifier.set('slim')
+    finalizedBy('shadowJar')
+    from(rootProject.file('LICENSE')) {
+        into 'META-INF'
+        rename { 'LICENSE-rocketnautics.txt' }
+    }
+    from(rootProject.file('NOTICE')) {
+        into 'META-INF'
+        rename { 'NOTICE-rocketnautics.txt' }
+    }
+    from(rootProject.file('CREDITS.md')) {
+        into 'META-INF'
+        rename { 'CREDITS-rocketnautics.txt' }
+    }
     manifest {
         attributes([
             "Implementation-Version": project.version

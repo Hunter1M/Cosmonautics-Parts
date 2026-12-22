@@ -16,6 +16,14 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
  */
 public class ClientModEvents {
     @SubscribeEvent
+    public static void onRegisterMenuScreens(net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) {
+        event.register(dev.devce.rocketnautics.registry.RocketMenus.CARGO_RAILGUN.get(),
+                dev.devce.rocketnautics.client.screen.CargoRailgunScreen::new);
+        event.register(dev.devce.rocketnautics.registry.RocketMenus.ORBITAL_LASER_DRILL.get(),
+                dev.devce.rocketnautics.client.screen.OrbitalLaserDrillScreen::new);
+    }
+
+    @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(RocketNauticsClient.JETPACK_TOGGLE);
         event.register(RocketNauticsClient.DAMPENERS_TOGGLE);

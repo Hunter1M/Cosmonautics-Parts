@@ -5,11 +5,15 @@ import dev.devce.rocketnautics.content.blocks.mfd.programs.AttitudeIndicatorProg
 import dev.devce.rocketnautics.content.blocks.mfd.programs.CabinLifeSupportProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.ExternalVideoProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.FDAIProgram;
+import dev.devce.rocketnautics.content.blocks.mfd.programs.FuelEnginesProgram;
+import dev.devce.rocketnautics.content.blocks.mfd.programs.LandingRadarProgram;
+import dev.devce.rocketnautics.content.blocks.mfd.programs.PowerGridProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.TerrainMapProgram;
 import dev.devce.rocketnautics.content.blocks.mfd.programs.TransitProgram;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class MFDPrograms {
     private static final List<MFDProgram> REGISTRY = new ArrayList<>();
@@ -19,12 +23,17 @@ public class MFDPrograms {
         register(new AttitudeIndicatorProgram());
         register(new AltimeterSpeedProgram());
         register(new TerrainMapProgram());
+        register(new FuelEnginesProgram());
+        register(new PowerGridProgram());
+        register(new LandingRadarProgram());
         register(new TransitProgram());
         register(new CabinLifeSupportProgram());
         register(new ExternalVideoProgram());
     }
 
     public static void register(MFDProgram program) {
+        if (program == null) return;
+        if (findIndexByName(program.getName()) >= 0) return;
         REGISTRY.add(program);
     }
 
@@ -48,9 +57,9 @@ public class MFDPrograms {
 
     public static int findIndexByName(String name) {
         if (name == null) return -1;
-        String lower = name.trim().toLowerCase();
+        String lower = name.trim().toLowerCase(Locale.ROOT);
         for (int i = 0; i < REGISTRY.size(); i++) {
-            if (REGISTRY.get(i).getName().toLowerCase().equals(lower)) {
+            if (REGISTRY.get(i).getName().toLowerCase(Locale.ROOT).equals(lower)) {
                 return i;
             }
         }

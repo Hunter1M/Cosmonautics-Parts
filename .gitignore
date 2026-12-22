@@ -49,13 +49,19 @@ scratch/
 # discord_config.py
 compile_output.txt
 .editorconfig
-.idea
 .vscode
 .eclipse
-.editorconfig
 **/.cache
 veil_src
 
 # Local mods
 /localmods/*
 !/localmods/.gitkeep
+
+# External reference source trees & local scratch artifacts
+AdvancedRocketry-1.12/
+Create-Cosmonautics-main/
+local_maven/
+blockbench/
+blocks_ids.txt
+issue.md

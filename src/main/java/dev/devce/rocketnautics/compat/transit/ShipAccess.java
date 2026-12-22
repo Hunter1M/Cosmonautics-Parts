@@ -45,6 +45,10 @@ interface ShipAccess {
    }
 
    default boolean navigate(Entity entity, TransitService.Route route, long now) {
+      return navigate(entity, route, now, -1);
+   }
+
+   default boolean navigate(Entity entity, TransitService.Route route, long now, int tierOverride) {
       return false;
    }
 

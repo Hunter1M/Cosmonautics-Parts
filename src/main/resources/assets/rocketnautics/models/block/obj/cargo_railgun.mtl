@@ -1,0 +1,4 @@
+# Adapted from AdvancedRocketry-1.12 (MIT License)
+newmtl None
+map_Kd rocketnautics:block/cargo_railgun
+

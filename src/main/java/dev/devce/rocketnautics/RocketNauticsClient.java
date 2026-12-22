@@ -4,12 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants.Type;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import dev.devce.rocketnautics.client.RocketSettingsScreen;
-import dev.devce.rocketnautics.client.render.VectorThrusterRenderer;
-import dev.devce.rocketnautics.content.blocks.BoosterThrusterRenderer;
-import dev.devce.rocketnautics.content.blocks.RocketThrusterRenderer;
 import dev.devce.rocketnautics.content.particles.JetpackFlameParticle;
 import dev.devce.rocketnautics.content.particles.RocketExhaustParticle;
-import dev.devce.rocketnautics.registry.RocketBlockEntities;
 import dev.devce.rocketnautics.registry.RocketPartials;
 import dev.devce.rocketnautics.registry.RocketParticles;
 import dev.ryanhcode.sable.Sable;
@@ -39,9 +35,6 @@ import java.util.List;
  * Handles debug overlays, rendering layers, particle registration, and 3D debug visualizations for ships.
  */
 public class RocketNauticsClient {
-    public static final ResourceLocation EMPTY_TEXTURE = RocketNautics.path("textures/environment/empty.png");
-
-    private static final int MAX_DEBUG_LOGS = 15;
     private static final int LINE_HEIGHT = 12;
     private static final int BG_COLOR = 0xCC1A1A1A;
     private static final int ACCENT_GOLD = 0xFFFFD700;
@@ -81,22 +74,14 @@ public class RocketNauticsClient {
         return RocketConfig.CLIENT.showDebugOverlay.get();
     }
 
-    private static final List<LogEntry> debugLogs = Collections.synchronizedList(new ArrayList<>());
-
-    public record LogEntry(String message, int color, long timestamp) {}
-
-    public static void addLog(String message, int color) {
-        debugLogs.add(new LogEntry(message, color, System.currentTimeMillis()));
-        if (debugLogs.size() > MAX_DEBUG_LOGS) {
-            debugLogs.remove(0);
-        }
-    }
-
     /**
-     * Automatically configures Flywheel backend to OFF/Batching for Sable SubLevel
-     * compatibility, ensuring Create cogwheels, shafts, and kinetic blocks render permanently.
+     * Opt-in helper to configure Flywheel backend to OFF when the user enables
+     * {@code autoDisableFlywheelBackend} in client config for Sable SubLevel compatibility.
      */
     public static void ensureFlywheelCompatibility() {
+        if (!RocketConfig.CLIENT_SPEC.isLoaded() || !RocketConfig.CLIENT.autoDisableFlywheelBackend.get()) {
+            return;
+        }
         try {
             Class<?> flwConfigClass = Class.forName("dev.engine_room.flywheel.config.FlwConfig");
             Object clientConfig = flwConfigClass.getField("CLIENT").get(null);
@@ -140,12 +125,10 @@ public class RocketNauticsClient {
         if (mc.player != null && mc.level != null) {
             renderLeftDebugPanel(guiGraphics, mc);
         }
-
-        renderRightLogPanel(guiGraphics, mc);
     }
 
     private static void renderBottomStatusBar(GuiGraphics guiGraphics, Minecraft mc) {
-        if (mc.player == null || !mc.player.getGameProfile().getName().equals("Dev")) return;
+        if (mc.player == null) return;
 
         int width = mc.getWindow().getGuiScaledWidth();
         int height = mc.getWindow().getGuiScaledHeight();
@@ -176,29 +159,13 @@ public class RocketNauticsClient {
             y += LINE_HEIGHT;
 
             Vector3d velocity = new Vector3d(ship.logicalPose().position()).sub(ship.lastPose().position()).mul(20.0);
-            drawPanel(guiGraphics, String.format("Speed: %.2f m/s", velocity.length()), x, y, 0x55FF55);
+            drawPanel(guiGraphics, String.format(java.util.Locale.ROOT, "Speed: %.2f m/s", velocity.length()), x, y, 0x55FF55);
             y += LINE_HEIGHT;
         }
 
         drawPanel(guiGraphics, "Dim: " + dimension, x, y, 0xAAAAAA);
         y += LINE_HEIGHT;
-        drawPanel(guiGraphics, String.format("Alt: %.2f", altitude), x, y, 0xAAAAAA);
-    }
-
-    private static void renderRightLogPanel(GuiGraphics guiGraphics, Minecraft mc) {
-        int screenWidth = mc.getWindow().getGuiScaledWidth();
-        int y = 10;
-        int x = screenWidth - 10;
-
-        synchronized (debugLogs) {
-            for (int i = debugLogs.size() - 1; i >= 0; i--) {
-                LogEntry entry = debugLogs.get(i);
-                int width = mc.font.width(entry.message);
-                guiGraphics.fill(x - width - 4, y - 2, x + 2, y + 10, BG_COLOR);
-                guiGraphics.drawString(mc.font, entry.message, x - width, y, entry.color, true);
-                y += LINE_HEIGHT;
-            }
-        }
+        drawPanel(guiGraphics, String.format(java.util.Locale.ROOT, "Alt: %.2f", altitude), x, y, 0xAAAAAA);
     }
 
     private static void drawPanel(GuiGraphics gui, String text, int x, int y, int color) {
@@ -237,21 +204,16 @@ public class RocketNauticsClient {
         );
 
         event.enqueueWork(() -> {
+            ensureFlywheelCompatibility();
             net.minecraft.client.renderer.ItemBlockRenderTypes.setRenderLayer(dev.devce.rocketnautics.registry.RocketBlocks.SEPARATOR.get(), net.minecraft.client.renderer.RenderType.cutout());
             net.minecraft.client.renderer.ItemBlockRenderTypes.setRenderLayer(dev.devce.rocketnautics.registry.RocketBlocks.SPUTNIK.get(), net.minecraft.client.renderer.RenderType.cutoutMipped());
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.GameShuttingDownEvent shutdown) -> {
+                if (dev.devce.rocketnautics.client.ui.imgui.ImGuiManager.hasInstance()) {
+                    dev.devce.rocketnautics.client.ui.imgui.ImGuiManager.getInstance().destroy();
+                }
+                dev.devce.rocketnautics.client.MFDAudioEngine.stopAll();
+            });
         });
-    }
-
-    @SubscribeEvent
-    public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerBlockEntityRenderer(RocketBlockEntities.VECTOR_THRUSTER.get(), VectorThrusterRenderer::new);
-        event.registerBlockEntityRenderer(RocketBlockEntities.ROCKET_THRUSTER.get(), RocketThrusterRenderer::new);
-        event.registerBlockEntityRenderer(RocketBlockEntities.CREATIVE_THRUSTER.get(), dev.devce.rocketnautics.content.blocks.CreativeThrusterRenderer::new);
-        event.registerBlockEntityRenderer(RocketBlockEntities.BOOSTER_THRUSTER.get(), BoosterThrusterRenderer::new);
-        event.registerBlockEntityRenderer(RocketBlockEntities.THRUSTER_MOUNT.get(), dev.devce.rocketnautics.client.render.ThrusterMountRenderer::new);
-        event.registerBlockEntityRenderer(RocketBlockEntities.ENGINE_PIPES.get(), dev.devce.rocketnautics.client.render.EnginePipesRenderer::new);
-        event.registerBlockEntityRenderer(RocketBlockEntities.ENGINE_NOZZLE.get(), dev.devce.rocketnautics.client.render.EngineNozzleRenderer::new);
-        event.registerBlockEntityRenderer(RocketBlockEntities.GYRODYNE.get(), dev.devce.rocketnautics.client.render.GyrodyneRenderer::new);
     }
 
     @SubscribeEvent
@@ -323,45 +285,47 @@ public class RocketNauticsClient {
 
         Tesselator tesselator = Tesselator.getInstance();
         RenderSystem.disableDepthTest();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        BufferBuilder buffer = tesselator.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        try {
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            BufferBuilder buffer = tesselator.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
 
-        float s = 1.5f; // Scale of the cross
-        Matrix4f matrix = poseStack.last().pose();
+            float s = 1.5f; // Scale of the cross
+            Matrix4f matrix = poseStack.last().pose();
 
-        // --- 1. Draw Ship Bounding Box (Cyan) ---
-        var bb = ship.boundingBox();
-        drawDebugBox(buffer, matrix, new Vector3d(bb.minX(), bb.minY(), bb.minZ()), new Vector3d(bb.maxX(), bb.maxY(), bb.maxZ()), 0f, 1f, 1f);
+            // --- 1. Draw Ship Bounding Box (Cyan) ---
+            var bb = ship.boundingBox();
+            drawDebugBox(buffer, matrix, new Vector3d(bb.minX(), bb.minY(), bb.minZ()), new Vector3d(bb.maxX(), bb.maxY(), bb.maxZ()), 0f, 1f, 1f);
 
-        // --- 2. Draw Center of Mass Axis (X-Red, Y-Green, Z-Blue) ---
-        buffer.addVertex(matrix, (float)worldCoM.x - s, (float)worldCoM.y, (float)worldCoM.z).setColor(1f, 0.2f, 0.2f, 1f);
-        buffer.addVertex(matrix, (float)worldCoM.x + s, (float)worldCoM.y, (float)worldCoM.z).setColor(1f, 0.2f, 0.2f, 1f);
-        buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y - s, (float)worldCoM.z).setColor(0.2f, 1f, 0.2f, 1f);
-        buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y + s, (float)worldCoM.z).setColor(0.2f, 1f, 0.2f, 1f);
-        buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y, (float)worldCoM.z - s).setColor(0.2f, 0.2f, 1f, 1f);
-        buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y, (float)worldCoM.z + s).setColor(0.2f, 0.2f, 1f, 1f);
+            // --- 2. Draw Center of Mass Axis (X-Red, Y-Green, Z-Blue) ---
+            buffer.addVertex(matrix, (float)worldCoM.x - s, (float)worldCoM.y, (float)worldCoM.z).setColor(1f, 0.2f, 0.2f, 1f);
+            buffer.addVertex(matrix, (float)worldCoM.x + s, (float)worldCoM.y, (float)worldCoM.z).setColor(1f, 0.2f, 0.2f, 1f);
+            buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y - s, (float)worldCoM.z).setColor(0.2f, 1f, 0.2f, 1f);
+            buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y + s, (float)worldCoM.z).setColor(0.2f, 1f, 0.2f, 1f);
+            buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y, (float)worldCoM.z - s).setColor(0.2f, 0.2f, 1f, 1f);
+            buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y, (float)worldCoM.z + s).setColor(0.2f, 0.2f, 1f, 1f);
 
-        // --- 3. Draw Center Point Box (Orange) ---
-        drawDebugBox(buffer, matrix, new Vector3d(worldCoM).sub(0.2, 0.2, 0.2), new Vector3d(worldCoM).add(0.2, 0.2, 0.2), 1f, 0.8f, 0f);
+            // --- 3. Draw Center Point Box (Orange) ---
+            drawDebugBox(buffer, matrix, new Vector3d(worldCoM).sub(0.2, 0.2, 0.2), new Vector3d(worldCoM).add(0.2, 0.2, 0.2), 1f, 0.8f, 0f);
 
-        // --- 4. Draw Velocity Vector (Yellow) ---
-        if (speed > 0.01) {
-            buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y, (float)worldCoM.z).setColor(1f, 1f, 0f, 1f);
-            buffer.addVertex(matrix, (float)(worldCoM.x + velocity.x), (float)(worldCoM.y + velocity.y), (float)(worldCoM.z + velocity.z)).setColor(1f, 1f, 0f, 1f);
+            // --- 4. Draw Velocity Vector (Yellow) ---
+            if (speed > 0.01) {
+                buffer.addVertex(matrix, (float)worldCoM.x, (float)worldCoM.y, (float)worldCoM.z).setColor(1f, 1f, 0f, 1f);
+                buffer.addVertex(matrix, (float)(worldCoM.x + velocity.x), (float)(worldCoM.y + velocity.y), (float)(worldCoM.z + velocity.z)).setColor(1f, 1f, 0f, 1f);
+            }
+
+            // --- 5. Draw Predicted Landing Path (Green) ---
+            renderPredictedPath(buffer, matrix, ship, worldCoM, velocity, 0.2f, 1f, 0.2f);
+
+            // --- 6. Draw Thruster Vectors (Purple) ---
+            renderThrusterVectors(buffer, matrix, ship, pose);
+
+            BufferUploader.drawWithShader(buffer.buildOrThrow());
+
+            // --- 7. Draw Floating Info Text ---
+            renderShipInfoText(poseStack, ship, worldCoM, velocity, speed, pose);
+        } finally {
+            RenderSystem.enableDepthTest();
         }
-
-        // --- 5. Draw Predicted Landing Path (Green) ---
-        renderPredictedPath(buffer, matrix, ship, worldCoM, velocity, 0.2f, 1f, 0.2f);
-
-        // --- 6. Draw Thruster Vectors (Purple) ---
-        renderThrusterVectors(buffer, matrix, ship, pose);
-
-        BufferUploader.drawWithShader(buffer.buildOrThrow());
-
-        // --- 7. Draw Floating Info Text ---
-        renderShipInfoText(poseStack, ship, worldCoM, velocity, speed, pose);
-
-        RenderSystem.enableDepthTest();
     }
 
     private static void renderShipInfoText(PoseStack poseStack, SubLevel ship, Vector3d pos, Vector3d velocity, double speed, Pose3d shipPose) {
@@ -370,18 +334,18 @@ public class RocketNauticsClient {
 
         List<String> lines = new ArrayList<>();
         lines.add("§6§lShip Telemetry");
-        lines.add(String.format("§7ID: %s", ship.getUniqueId().toString().substring(0, 8)));
+        lines.add(String.format(java.util.Locale.ROOT, "§7ID: %s", ship.getUniqueId().toString().substring(0, 8)));
         lines.add("");
-        lines.add(String.format("§fSpeed: §a%.2f m/s", speed));
-        lines.add(String.format("§fV-SPD: §a%.2f m/s", velocity.y));
+        lines.add(String.format(java.util.Locale.ROOT, "§fSpeed: §a%.2f m/s", speed));
+        lines.add(String.format(java.util.Locale.ROOT, "§fV-SPD: §a%.2f m/s", velocity.y));
 
         Vector3d rot = new Vector3d();
         shipPose.orientation().getEulerAnglesXYZ(rot);
-        lines.add(String.format("§fPitch: §d%.1f°", Math.toDegrees(rot.x)));
-        lines.add(String.format("§fYaw:   §d%.1f°", Math.toDegrees(rot.y)));
+        lines.add(String.format(java.util.Locale.ROOT, "§fPitch: §d%.1f°", Math.toDegrees(rot.x)));
+        lines.add(String.format(java.util.Locale.ROOT, "§fYaw:   §d%.1f°", Math.toDegrees(rot.y)));
 
         lines.add("");
-        lines.add(String.format("§fAltitude: §e%.1f", pos.y));
+        lines.add(String.format(java.util.Locale.ROOT, "§fAltitude: §e%.1f", pos.y));
 
         // Offset to the side of the ship
         var bb = ship.boundingBox();
@@ -414,9 +378,11 @@ public class RocketNauticsClient {
             lineIdx++;
         }
 
-        src.endBatch();
         poseStack.popPose();
     }
+
+    private static final int TRAJECTORY_STEP_TICKS = 5;
+    private static final int TRAJECTORY_STEPS = 40;
 
     private static void renderPredictedPath(BufferBuilder buffer, Matrix4f matrix, SubLevel ship, Vector3d start, Vector3d velocity, float r, float g, float b) {
         Vector3d currentPos = new Vector3d(start);
@@ -428,11 +394,9 @@ public class RocketNauticsClient {
         // Calculate net thrust vector for the simulation
         Vector3d netThrust = new Vector3d();
         net.minecraft.client.multiplayer.ClientLevel level = Minecraft.getInstance().level;
-        if (level != null) {
+        if (level != null && ship.getPlot() != null) {
             net.minecraft.world.level.ChunkPos min = ship.getPlot().getChunkMin();
             net.minecraft.world.level.ChunkPos max = ship.getPlot().getChunkMax();
-            double originX = min.x * 16.0;
-            double originZ = min.z * 16.0;
 
             for (int cx = min.x; cx <= max.x; cx++) {
                 for (int cz = min.z; cz <= max.z; cz++) {
@@ -450,23 +414,27 @@ public class RocketNauticsClient {
             }
         }
 
-        double mass = 1000.0; // FIXME: Get mass from physics system when API is clarified
+        double mass = 1000.0;
+        var bb = ship.boundingBox();
+        double approxVol = Math.max(1.0, (bb.maxX() - bb.minX()) * (bb.maxY() - bb.minY()) * (bb.maxZ() - bb.minZ()));
+        mass = Math.max(250.0, approxVol * 12.0);
 
         Vector3d thrustAccel = netThrust.div(mass).div(400.0); // Acceleration per tick
+        double dt = TRAJECTORY_STEP_TICKS;
+        double dragFactor = Math.pow(0.99, dt);
 
         Vector3d lastPos = new Vector3d(currentPos);
         boolean hitGround = false;
 
-        for (int i = 0; i < 200; i++) {
-            Vector3d nextPos = new Vector3d(currentPos).add(currentVel);
+        for (int i = 0; i < TRAJECTORY_STEPS; i++) {
+            Vector3d nextPos = new Vector3d(currentPos).add(currentVel.x * dt, currentVel.y * dt, currentVel.z * dt);
 
-            // Apply thrust, gravity, and drag
-            currentVel.add(thrustAccel);
-            currentVel.y -= 0.04; // Gravity approx
+            // Apply thrust, gravity, and drag over the coarse step
+            currentVel.add(thrustAccel.x * dt, thrustAccel.y * dt, thrustAccel.z * dt);
+            currentVel.y -= 0.04 * dt;
 
-            // Apply drag only if in atmosphere
             if (currentPos.y < 2000) {
-                currentVel.mul(0.99); // Drag approx
+                currentVel.mul(dragFactor);
             }
 
             buffer.addVertex(matrix, (float)currentPos.x, (float)currentPos.y, (float)currentPos.z).setColor(r, g, b, 1.0f);
@@ -475,8 +443,8 @@ public class RocketNauticsClient {
             lastPos.set(currentPos);
             currentPos.set(nextPos);
 
-            // Ground collision check
-            if (level != null && currentPos.y < 320) { // Only check below build limit
+            // Ground collision check (40 coarse raycasts max instead of 200)
+            if (level != null && currentPos.y < 320) {
                 net.minecraft.world.phys.BlockHitResult hit = level.clip(new net.minecraft.world.level.ClipContext(
                     new net.minecraft.world.phys.Vec3(lastPos.x, lastPos.y, lastPos.z),
                     new net.minecraft.world.phys.Vec3(currentPos.x, currentPos.y, currentPos.z),

@@ -1,0 +1,7 @@
+# Adapted from AdvancedRocketry-1.12 (MIT License)
+newmtl Diff
+map_Kd rocketnautics:block/mining_laser_model
+
+newmtl spec
+map_Kd rocketnautics:block/mining_laser_model
+

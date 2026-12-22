@@ -33,6 +33,11 @@ public class RocketDataComponents {
             builder -> builder.persistent(UUIDUtil.CODEC).networkSynchronized(UUIDUtil.STREAM_CODEC)
     );
 
+    public static final DataComponentType<Integer> STORED_ENERGY = register(
+            "stored_energy",
+            builder -> builder.persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT)
+    );
+
     private static <T> DataComponentType<T> register(String name, UnaryOperator<DataComponentType.Builder<T>> builder) {
         DataComponentType<T> type = builder.apply(DataComponentType.builder()).build();
         COMPONENTS.register(name, () -> type);

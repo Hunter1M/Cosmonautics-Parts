@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "P": {
+      "item": "create:fluid_pipe"
+    },
+    "C": {
+      "item": "rocketnautics:copper_wire"
+    },
+    "F": {
+      "item": "create:fluid_tank"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    }
+  },
+  "pattern": [
+    "TPT",
+    "CFC",
+    "TET"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:fueling_umbilical"
+  }
+}

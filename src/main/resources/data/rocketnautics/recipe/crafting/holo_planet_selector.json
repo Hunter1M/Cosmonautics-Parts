@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": {
+      "item": "minecraft:ender_eye"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    },
+    "M": {
+      "item": "rocketnautics:mfd"
+    },
+    "T": {
+      "tag": "c:plates/titanium"
+    }
+  },
+  "pattern": [
+    " G ",
+    "EME",
+    "TTT"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:holo_planet_selector"
+  }
+}

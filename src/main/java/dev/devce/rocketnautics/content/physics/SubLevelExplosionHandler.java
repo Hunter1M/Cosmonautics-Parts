@@ -35,7 +35,7 @@ public class SubLevelExplosionHandler {
                 true, // overrideLimiter = true (bypasses 32-block vanilla limitation)
                 x, y, z,
                 power, 0.0f, 0.0f,
-                1.0f, 0
+                1.0f, 1
         );
 
         for (ServerPlayer player : level.players()) {
@@ -117,7 +117,9 @@ public class SubLevelExplosionHandler {
 
         Vector3d shipCenter = totalBlocks > 0
                 ? new Vector3d(sumX / totalBlocks, sumY / totalBlocks, sumZ / totalBlocks)
-                : initialPos;
+                : new Vector3d(initialPos);
+        double effectiveMinY = totalBlocks > 0 ? minWorldY : initialPos.y - 5.0;
+        double effectiveMaxY = totalBlocks > 0 ? maxWorldY : initialPos.y + 5.0;
         double rocketHeight = totalBlocks > 0 ? (maxWorldY - minWorldY) : 10.0;
 
         // 1. Physical flying block debris (FallingBlockEntity)
@@ -125,16 +127,20 @@ public class SubLevelExplosionHandler {
         List<DebrisBlock> debrisCandidates = new ArrayList<>(shipBlocks);
         Collections.shuffle(debrisCandidates, new java.util.Random(level.random.nextLong()));
 
+        java.util.Set<BlockPos> usedDebrisPositions = new java.util.HashSet<>();
         for (int i = 0; i < maxEntities; i++) {
             DebrisBlock debris = debrisCandidates.get(i);
             BlockPos targetPos = BlockPos.containing(debris.worldPos.x, debris.worldPos.y, debris.worldPos.z);
+            if (!usedDebrisPositions.add(targetPos)) {
+                continue;
+            }
             BlockState prevWorldState = level.getBlockState(targetPos);
+            if (!prevWorldState.isAir()) {
+                continue;
+            }
 
             FallingBlockEntity fbe = FallingBlockEntity.fall(level, targetPos, debris.state);
             if (fbe != null) {
-                if (!prevWorldState.isAir()) {
-                    level.setBlock(targetPos, prevWorldState, 3);
-                }
                 fbe.setPos(debris.worldPos.x, debris.worldPos.y, debris.worldPos.z);
 
                 Vector3d outDir = new Vector3d(
@@ -167,9 +173,18 @@ public class SubLevelExplosionHandler {
             }
         }
 
-        // 2. Clear plot blocks
-        for (DebrisBlock block : shipBlocks) {
-            level.setBlock(block.plotPos, Blocks.AIR.defaultBlockState(), 3);
+        // 2. Clear plot blocks (batched across ticks for huge ships to prevent server tick stalls)
+        final int IMMEDIATE_LIMIT = 256;
+        int immediateCount = Math.min(shipBlocks.size(), IMMEDIATE_LIMIT);
+        for (int i = 0; i < immediateCount; i++) {
+            level.setBlock(shipBlocks.get(i).plotPos, Blocks.AIR.defaultBlockState(), 3);
+        }
+        if (shipBlocks.size() > IMMEDIATE_LIMIT) {
+            java.util.Deque<BlockPos> queue = PENDING_BLOCK_CLEARS.computeIfAbsent(
+                    level.dimension(), k -> new java.util.concurrent.ConcurrentLinkedDeque<>());
+            for (int i = IMMEDIATE_LIMIT; i < shipBlocks.size(); i++) {
+                queue.add(shipBlocks.get(i).plotPos.immutable());
+            }
         }
 
         // 3. Play artillery shell explosion sound
@@ -185,19 +200,19 @@ public class SubLevelExplosionHandler {
 
         // Bottom of the rocket (engines & bottom tanks)
         if (rocketHeight > 3.0) {
-            sendExplosionParticle(level, shipCenter.x, minWorldY + rocketHeight * 0.15, shipCenter.z, visualPower * 0.9f);
+            sendExplosionParticle(level, shipCenter.x, effectiveMinY + rocketHeight * 0.15, shipCenter.z, visualPower * 0.9f);
         }
 
         // Top of the rocket (payload & nosecone)
         if (rocketHeight > 5.0) {
-            sendExplosionParticle(level, shipCenter.x, minWorldY + rocketHeight * 0.85, shipCenter.z, visualPower * 0.9f);
+            sendExplosionParticle(level, shipCenter.x, effectiveMinY + rocketHeight * 0.85, shipCenter.z, visualPower * 0.9f);
         }
 
         // Staggered HE Shell bursts along the rocket's height
         int extraBursts = Math.min(5, Math.max(2, (int) (shipRadius / 4.0)));
         for (int i = 0; i < extraBursts; i++) {
             double frac = (double) (i + 1) / (extraBursts + 1);
-            double burstY = minWorldY + rocketHeight * frac + (level.random.nextDouble() - 0.5) * 1.5;
+            double burstY = effectiveMinY + rocketHeight * frac + (level.random.nextDouble() - 0.5) * 1.5;
             double ox = (level.random.nextDouble() - level.random.nextDouble()) * (shipRadius * 0.3);
             double oz = (level.random.nextDouble() - level.random.nextDouble()) * (shipRadius * 0.3);
             float subPower = visualPower * (0.8f + level.random.nextFloat() * 0.2f);
@@ -205,28 +220,48 @@ public class SubLevelExplosionHandler {
             sendExplosionParticle(level, shipCenter.x + ox, burstY, shipCenter.z + oz, subPower);
         }
 
-        // 5. Blast damage and knockback in the world
+        // 5. Blast damage and knockback in the world (avoiding double damage and out-of-radius floor)
         double worldRadius = shipRadius * 3.0;
         AABB worldDamageArea = new AABB(
-                shipCenter.x - worldRadius, minWorldY - 10.0, shipCenter.z - worldRadius,
-                shipCenter.x + worldRadius, maxWorldY + 10.0, shipCenter.z + worldRadius);
+                shipCenter.x - worldRadius, effectiveMinY - 10.0, shipCenter.z - worldRadius,
+                shipCenter.x + worldRadius, effectiveMaxY + 10.0, shipCenter.z + worldRadius);
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, worldDamageArea)) {
             double dist = Math.sqrt(e.distanceToSqr(shipCenter.x, shipCenter.y, shipCenter.z));
-            float dmg = (float) Math.max(20.0, (1.0 - (dist / worldRadius)) * (explosionPower * 7.0));
-            e.hurt(level.damageSources().explosion(null, null), dmg);
+            if (dist >= worldRadius) continue;
+            float dmg = (float) ((1.0 - (dist / worldRadius)) * (explosionPower * 7.0));
+            if (dmg > 0.5f) {
+                e.hurt(level.damageSources().explosion(null, null), dmg);
+            }
 
-            Vec3 kb = e.position().subtract(shipCenter.x, shipCenter.y, shipCenter.z).normalize()
-                    .scale(Math.max(0.5, 3.0 * (1.0 - dist / worldRadius)));
-            e.setDeltaMovement(e.getDeltaMovement().add(kb));
-        }
-
-        if (bounds != null) {
-            AABB plotDamageArea = new AABB(minX - 6, minY - 6, minZ - 6, maxX + 6, maxY + 6, maxZ + 6);
-            for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, plotDamageArea)) {
-                entity.hurt(level.damageSources().explosion(null, null), explosionPower * 5.0f);
+            Vec3 kb = e.position().subtract(shipCenter.x, shipCenter.y, shipCenter.z);
+            if (kb.lengthSqr() > 1e-6) {
+                kb = kb.normalize().scale(Math.max(0.5, 3.0 * (1.0 - dist / worldRadius)));
+                e.setDeltaMovement(e.getDeltaMovement().add(kb));
             }
         }
 
+        SubLevelFuelMassTracker.clearSubLevel(subLevel.getUniqueId());
+        GlobalSpacePhysicsHandler.removeShip(subLevel.getUniqueId());
         subLevel.markRemoved();
+    }
+
+    private static final java.util.Map<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, java.util.Deque<BlockPos>> PENDING_BLOCK_CLEARS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void tickPendingClears(ServerLevel level) {
+        java.util.Deque<BlockPos> queue = PENDING_BLOCK_CLEARS.get(level.dimension());
+        if (queue == null || queue.isEmpty()) return;
+        int cleared = 0;
+        while (cleared < 256 && !queue.isEmpty()) {
+            BlockPos pos = queue.poll();
+            if (pos != null && level.isLoaded(pos)) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            }
+            cleared++;
+        }
+    }
+
+    public static void clearPending() {
+        PENDING_BLOCK_CLEARS.clear();
     }
 }

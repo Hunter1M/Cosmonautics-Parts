@@ -19,7 +19,7 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
     @Override
     public double readValue(String key) {
         if ("active".equals(key) || "ignition".equals(key)) return isActive() ? 1.0 : 0.0;
-        if ("thrust".equals(key)) return getFlow() * 100.0;
+        if ("thrust".equals(key)) return getCurrentPower() * 50.0;
         if ("throttle".equals(key)) return targetThrottle;
         if ("gimbal_x".equals(key)) return gimbalX;
         if ("gimbal_y".equals(key) || "pitch".equals(key)) return gimbalY;
@@ -49,11 +49,11 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
     }
 
     public ItemStack getFrequencyStack1(Direction dir) {
-        return frequencies1[dir.ordinal()];
+        return frequencies1[dir.ordinal()].copy();
     }
 
     public ItemStack getFrequencyStack2(Direction dir) {
-        return frequencies2[dir.ordinal()];
+        return frequencies2[dir.ordinal()].copy();
     }
 
     public void setFrequencyStack1(Direction dir, ItemStack stack) {
@@ -73,18 +73,24 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
 
     public Vec3 getGimbaledExhaustDirection() {
         Direction nozzle = getThrustDirection();
-        return new Vec3(
+        Vec3 raw = new Vec3(
                 nozzle.getStepX() + gimbalX,
                 nozzle.getStepY() + gimbalY,
-                nozzle.getStepZ() + gimbalZ).normalize();
+                nozzle.getStepZ() + gimbalZ);
+        if (raw.lengthSqr() < 1e-6) {
+            return new Vec3(nozzle.getStepX(), nozzle.getStepY(), nozzle.getStepZ());
+        }
+        return raw.normalize();
     }
 
     private int ccGimbalTimeout = 0;
+    private int gimbalSyncCooldown = 0;
+    private float lastSyncedGimbalX = 0f, lastSyncedGimbalY = 0f, lastSyncedGimbalZ = 0f;
 
     public void setComputerGimbal(float x, float y, float z) {
-        this.ccGimbalX = Math.max(-1.0f, Math.min(1.0f, x));
-        this.ccGimbalY = Math.max(-1.0f, Math.min(1.0f, y));
-        this.ccGimbalZ = Math.max(-1.0f, Math.min(1.0f, z));
+        this.ccGimbalX = Float.isFinite(x) ? Math.max(-1.0f, Math.min(1.0f, x)) : 0.0f;
+        this.ccGimbalY = Float.isFinite(y) ? Math.max(-1.0f, Math.min(1.0f, y)) : 0.0f;
+        this.ccGimbalZ = Float.isFinite(z) ? Math.max(-1.0f, Math.min(1.0f, z)) : 0.0f;
         this.ccGimbalTimeout = 5;
         setChanged();
     }
@@ -135,21 +141,32 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
         gY = Math.max(-1.0f, Math.min(1.0f, gY));
         gZ = Math.max(-1.0f, Math.min(1.0f, gZ));
 
-        if (Math.abs(gimbalX - gX) > 0.001f || Math.abs(gimbalY - gY) > 0.001f || Math.abs(gimbalZ - gZ) > 0.001f) {
+        if (Math.abs(gimbalX - gX) > 0.015f || Math.abs(gimbalY - gY) > 0.015f || Math.abs(gimbalZ - gZ) > 0.015f
+                || (gX == 0f && gimbalX != 0f) || (gY == 0f && gimbalY != 0f) || (gZ == 0f && gimbalZ != 0f)) {
             gimbalX = gX;
             gimbalY = gY;
             gimbalZ = gZ;
-            if (!level.isClientSide) {
+            setChanged();
+            boolean returnedZero = (gX == 0f && lastSyncedGimbalX != 0f)
+                    || (gY == 0f && lastSyncedGimbalY != 0f)
+                    || (gZ == 0f && lastSyncedGimbalZ != 0f);
+            boolean largeDelta = Math.abs(lastSyncedGimbalX - gX) > 0.15f
+                    || Math.abs(lastSyncedGimbalY - gY) > 0.15f
+                    || Math.abs(lastSyncedGimbalZ - gZ) > 0.15f;
+            if (returnedZero || largeDelta || ++gimbalSyncCooldown >= 3) {
+                gimbalSyncCooldown = 0;
+                lastSyncedGimbalX = gX;
+                lastSyncedGimbalY = gY;
+                lastSyncedGimbalZ = gZ;
                 sendData();
-                setChanged();
             }
         }
     }
 
     @Override
     public void setGimbal(double val1, double val2) {
-        float yOffset = (float) (val1 / 180.0);
-        float zOffset = (float) (val2 / 180.0);
+        float yOffset = Double.isFinite(val1) ? (float) Math.clamp(val1, -1.0, 1.0) : 0.0f;
+        float zOffset = Double.isFinite(val2) ? (float) Math.clamp(val2, -1.0, 1.0) : 0.0f;
         setComputerGimbal(0, yOffset, zOffset);
     }
 
@@ -180,13 +197,18 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
         tag.putFloat("CCGimbalX", ccGimbalX);
         tag.putFloat("CCGimbalY", ccGimbalY);
         tag.putFloat("CCGimbalZ", ccGimbalZ);
+        if (!clientPacket) {
+            tag.putInt("CCGimbalTimeout", ccGimbalTimeout);
+        }
         
-        for (int i = 0; i < 6; i++) {
-            if (!frequencies1[i].isEmpty()) {
-                tag.put("freq1_" + i, frequencies1[i].save(registries));
-            }
-            if (!frequencies2[i].isEmpty()) {
-                tag.put("freq2_" + i, frequencies2[i].save(registries));
+        if (!clientPacket) {
+            for (int i = 0; i < 6; i++) {
+                if (!frequencies1[i].isEmpty()) {
+                    tag.put("freq1_" + i, frequencies1[i].save(registries));
+                }
+                if (!frequencies2[i].isEmpty()) {
+                    tag.put("freq2_" + i, frequencies2[i].save(registries));
+                }
             }
         }
     }
@@ -200,6 +222,9 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
         ccGimbalX = tag.getFloat("CCGimbalX");
         ccGimbalY = tag.getFloat("CCGimbalY");
         ccGimbalZ = tag.getFloat("CCGimbalZ");
+        if (!clientPacket && tag.contains("CCGimbalTimeout")) {
+            ccGimbalTimeout = Math.max(0, tag.getInt("CCGimbalTimeout"));
+        }
         
         for (int i = 0; i < 6; i++) {
             if (tag.contains("freq1_" + i)) {
@@ -217,6 +242,7 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
 
     @Override
     public void writeValue(String key, double value) {
+        if (!Double.isFinite(value)) return;
         if ("pitch".equals(key) || "gimbal_y".equals(key)) {
             setComputerGimbal(ccGimbalX, (float) value, ccGimbalZ);
         } else if ("yaw".equals(key) || "gimbal_z".equals(key)) {
@@ -230,11 +256,11 @@ public class VectorThrusterBlockEntity extends RocketThrusterBlockEntity {
 
     @Override
     public void writeValues(String key, double... values) {
-        if ("gimbal".equals(key)) {
-            if (values.length >= 3) {
+        if ("gimbal".equals(key) && values != null) {
+            if (values.length >= 3 && Double.isFinite(values[0]) && Double.isFinite(values[1]) && Double.isFinite(values[2])) {
                 setComputerGimbal((float) values[0], (float) values[1], (float) values[2]);
-            } else if (values.length >= 2) {
-                setComputerGimbal(0.0f, (float) values[0], (float) values[1]);
+            } else if (values.length >= 2 && Double.isFinite(values[0]) && Double.isFinite(values[1])) {
+                setComputerGimbal(0.0f, (float) Math.clamp(values[0], -1.0, 1.0), (float) Math.clamp(values[1], -1.0, 1.0));
             }
         }
     }

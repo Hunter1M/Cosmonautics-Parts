@@ -17,7 +17,6 @@ import net.minecraft.world.level.block.state.BlockState;
 public abstract class AbstractThrusterBlockEntity extends SmartBlockEntity 
         implements BlockEntitySubLevelActor, IThruster, com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation {
 
-    public int ignitionTicks = 0;
     protected Object soundInstance;
     private java.util.UUID uniqueId = java.util.UUID.randomUUID();
     private int peripheralId = -1;
@@ -45,9 +44,11 @@ public abstract class AbstractThrusterBlockEntity extends SmartBlockEntity
     public void onLoad() {
         super.onLoad();
         if (level != null && !level.isClientSide) {
-            if (peripheralId == -1) {
+            if (peripheralId <= 0) {
                 peripheralId = dev.devce.rocketnautics.api.peripherals.EngineIdManager.getNextPeripheralId(level);
                 notifyUpdate();
+            } else {
+                dev.devce.rocketnautics.api.peripherals.EngineIdManager.observePeripheralId(level, peripheralId);
             }
             PeripheralRegistry.register(level, this);
         }
@@ -81,7 +82,6 @@ public abstract class AbstractThrusterBlockEntity extends SmartBlockEntity
     protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putUUID("UniqueId", uniqueId);
-        tag.putInt("IgnitionTicks", ignitionTicks);
         tag.putInt("PeripheralId", peripheralId);
     }
 
@@ -91,7 +91,6 @@ public abstract class AbstractThrusterBlockEntity extends SmartBlockEntity
         if (tag.hasUUID("UniqueId")) {
             uniqueId = tag.getUUID("UniqueId");
         }
-        ignitionTicks = tag.getInt("IgnitionTicks");
         if (tag.contains("PeripheralId")) {
             peripheralId = tag.getInt("PeripheralId");
         } else {

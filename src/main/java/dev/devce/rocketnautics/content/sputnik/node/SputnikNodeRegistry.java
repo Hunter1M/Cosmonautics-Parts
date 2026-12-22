@@ -23,15 +23,25 @@ public final class SputnikNodeRegistry {
         register(new MathSubtractHandler());
         register(new MathMultiplyHandler());
         register(new MathDivideHandler());
+        register(new MathClampHandler());
+        register(new MathRemapHandler());
+        register(new MathAbsHandler());
 
         register(new LogicCompareHandler());
         register(new LogicAndHandler());
         register(new LogicOrHandler());
         register(new LogicNotHandler());
+        register(new LogicPidHandler());
+        register(new LogicTimerHandler());
+        register(new LogicLatchHandler());
+        register(new LogicEdgeHandler());
 
         register(new SensorAltitudeHandler());
         register(new SensorVelocityHandler());
         register(new SensorAttitudeHandler());
+        register(new SensorEnvironmentHandler());
+        register(new SensorTransitHandler());
+        register(new SensorShipResourcesHandler());
 
         register(new DisplayHandler("display", "Display", ImColor.rgb(40, 140, 110)));
         register(new DisplayHandler("display_bridge", "Display Bridge", ImColor.rgb(168, 72, 72)));
@@ -187,6 +197,79 @@ public final class SputnikNodeRegistry {
         }
     }
 
+    private static class MathClampHandler implements INodeHandler {
+        public String getTypeId() { return "math_clamp"; }
+        public String getTitle() { return "Clamp"; }
+        public String getCategory() { return "Math"; }
+        public int getHeaderColor() { return ImColor.rgb(62, 142, 74); }
+        public List<SputnikPin> createInputs() {
+            return List.of(
+                    new SputnikPin("val", "Value", PinType.NUMBER, true),
+                    new SputnikPin("min", "Min", PinType.NUMBER, true),
+                    new SputnikPin("max", "Max", PinType.NUMBER, true)
+            );
+        }
+        public List<SputnikPin> createOutputs() {
+            return List.of(new SputnikPin("out", "Result", PinType.NUMBER, false));
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            double val = ctx.getInputAsDouble("val", 0.0);
+            double min = ctx.getInputAsDouble("min", 0.0);
+            double max = ctx.getInputAsDouble("max", 1.0);
+            if (min > max) {
+                double t = min;
+                min = max;
+                max = t;
+            }
+            ctx.setOutput("out", Math.max(min, Math.min(max, val)));
+        }
+    }
+
+    private static class MathRemapHandler implements INodeHandler {
+        public String getTypeId() { return "math_remap"; }
+        public String getTitle() { return "Remap"; }
+        public String getCategory() { return "Math"; }
+        public int getHeaderColor() { return ImColor.rgb(62, 142, 74); }
+        public List<SputnikPin> createInputs() {
+            return List.of(
+                    new SputnikPin("val", "Value", PinType.NUMBER, true),
+                    new SputnikPin("in_min", "In Min", PinType.NUMBER, true),
+                    new SputnikPin("in_max", "In Max", PinType.NUMBER, true),
+                    new SputnikPin("out_min", "Out Min", PinType.NUMBER, true),
+                    new SputnikPin("out_max", "Out Max", PinType.NUMBER, true)
+            );
+        }
+        public List<SputnikPin> createOutputs() {
+            return List.of(new SputnikPin("out", "Result", PinType.NUMBER, false));
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            double val = ctx.getInputAsDouble("val", 0.0);
+            double inMin = ctx.getInputAsDouble("in_min", 0.0);
+            double inMax = ctx.getInputAsDouble("in_max", 1.0);
+            double outMin = ctx.getInputAsDouble("out_min", 0.0);
+            double outMax = ctx.getInputAsDouble("out_max", 1.0);
+            double span = inMax - inMin;
+            double t = Math.abs(span) > 1e-9 ? (val - inMin) / span : 0.0;
+            ctx.setOutput("out", outMin + t * (outMax - outMin));
+        }
+    }
+
+    private static class MathAbsHandler implements INodeHandler {
+        public String getTypeId() { return "math_abs"; }
+        public String getTitle() { return "Abs"; }
+        public String getCategory() { return "Math"; }
+        public int getHeaderColor() { return ImColor.rgb(62, 142, 74); }
+        public List<SputnikPin> createInputs() {
+            return List.of(new SputnikPin("val", "Value", PinType.NUMBER, true));
+        }
+        public List<SputnikPin> createOutputs() {
+            return List.of(new SputnikPin("out", "Result", PinType.NUMBER, false));
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            ctx.setOutput("out", Math.abs(ctx.getInputAsDouble("val", 0.0)));
+        }
+    }
+
     private static class LogicCompareHandler implements INodeHandler {
         public String getTypeId() { return "logic_compare"; }
         public String getTitle() { return "Compare"; }
@@ -273,6 +356,157 @@ public final class SputnikNodeRegistry {
         }
     }
 
+    private static class LogicPidHandler implements INodeHandler {
+        private static final double DT = 0.05; // 1 tick = 50ms
+        private static final double MAX_INTEGRAL = 1000.0;
+
+        public String getTypeId() { return "logic_pid"; }
+        public String getTitle() { return "PID Controller"; }
+        public String getCategory() { return "Logic"; }
+        public int getHeaderColor() { return ImColor.rgb(180, 110, 45); }
+        public List<SputnikPin> createInputs() {
+            return List.of(
+                    new SputnikPin("setpoint", "Setpoint", PinType.NUMBER, true),
+                    new SputnikPin("measured", "Measured", PinType.NUMBER, true),
+                    new SputnikPin("kp", "kP", PinType.NUMBER, true),
+                    new SputnikPin("ki", "kI", PinType.NUMBER, true),
+                    new SputnikPin("kd", "kD", PinType.NUMBER, true)
+            );
+        }
+        public List<SputnikPin> createOutputs() {
+            return List.of(new SputnikPin("out", "Output", PinType.NUMBER, false));
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            double setpoint = ctx.getInputAsDouble("setpoint", 0.0);
+            double measured = ctx.getInputAsDouble("measured", 0.0);
+            double kp = ctx.getInputAsDouble("kp", 1.0);
+            double ki = ctx.getInputAsDouble("ki", 0.0);
+            double kd = ctx.getInputAsDouble("kd", 0.0);
+
+            Map<String, Object> state = node.getInternalState();
+            double integral = state.get("pid_integral") instanceof Number n ? n.doubleValue() : 0.0;
+            double prevError = state.get("pid_prev_error") instanceof Number n ? n.doubleValue() : 0.0;
+            boolean hasPrev = Boolean.TRUE.equals(state.get("pid_init"));
+
+            double error = setpoint - measured;
+            integral = Math.max(-MAX_INTEGRAL, Math.min(MAX_INTEGRAL, integral + error * DT));
+            double derivative = hasPrev ? (error - prevError) / DT : 0.0;
+
+            state.put("pid_integral", integral);
+            state.put("pid_prev_error", error);
+            state.put("pid_init", Boolean.TRUE);
+
+            double out = kp * error + ki * integral + kd * derivative;
+            ctx.setOutput("out", Double.isFinite(out) ? out : 0.0);
+        }
+    }
+
+    private static class LogicTimerHandler implements INodeHandler {
+        private static final double DT = 0.05;
+
+        public String getTypeId() { return "logic_timer"; }
+        public String getTitle() { return "Timer"; }
+        public String getCategory() { return "Logic"; }
+        public int getHeaderColor() { return ImColor.rgb(180, 110, 45); }
+        public List<SputnikPin> createInputs() {
+            return List.of(
+                    new SputnikPin("start", "Start", PinType.BOOLEAN, true),
+                    new SputnikPin("duration", "Seconds", PinType.NUMBER, true),
+                    new SputnikPin("reset", "Reset", PinType.BOOLEAN, true)
+            );
+        }
+        public List<SputnikPin> createOutputs() {
+            return List.of(
+                    new SputnikPin("done", "Done", PinType.BOOLEAN, false),
+                    new SputnikPin("remaining", "Remaining", PinType.NUMBER, false)
+            );
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            boolean start = ctx.getInputAsBoolean("start", false);
+            double duration = Math.max(0.0, ctx.getInputAsDouble("duration", 1.0));
+            boolean reset = ctx.getInputAsBoolean("reset", false);
+
+            Map<String, Object> state = node.getInternalState();
+            double remaining = state.get("timer_rem") instanceof Number n ? n.doubleValue() : duration;
+            boolean running = Boolean.TRUE.equals(state.get("timer_running"));
+            boolean done = Boolean.TRUE.equals(state.get("timer_done"));
+
+            if (reset) {
+                remaining = duration;
+                running = false;
+                done = false;
+            } else {
+                if (start && !running && !done) {
+                    remaining = duration;
+                    running = true;
+                }
+                if (running) {
+                    remaining = Math.max(0.0, remaining - DT);
+                    if (remaining <= 0.0) {
+                        running = false;
+                        done = true;
+                    }
+                }
+            }
+
+            state.put("timer_rem", remaining);
+            state.put("timer_running", running);
+            state.put("timer_done", done);
+
+            ctx.setOutput("done", done);
+            ctx.setOutput("remaining", remaining);
+        }
+    }
+
+    private static class LogicLatchHandler implements INodeHandler {
+        public String getTypeId() { return "logic_latch"; }
+        public String getTitle() { return "SR Latch"; }
+        public String getCategory() { return "Logic"; }
+        public int getHeaderColor() { return ImColor.rgb(180, 110, 45); }
+        public List<SputnikPin> createInputs() {
+            return List.of(
+                    new SputnikPin("set", "Set", PinType.BOOLEAN, true),
+                    new SputnikPin("reset", "Reset", PinType.BOOLEAN, true)
+            );
+        }
+        public List<SputnikPin> createOutputs() {
+            return List.of(new SputnikPin("out", "State", PinType.BOOLEAN, false));
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            boolean set = ctx.getInputAsBoolean("set", false);
+            boolean reset = ctx.getInputAsBoolean("reset", false);
+            Map<String, Object> state = node.getInternalState();
+            boolean current = Boolean.TRUE.equals(state.get("latch_state"));
+            if (reset) {
+                current = false;
+            } else if (set) {
+                current = true;
+            }
+            state.put("latch_state", current);
+            ctx.setOutput("out", current);
+        }
+    }
+
+    private static class LogicEdgeHandler implements INodeHandler {
+        public String getTypeId() { return "logic_edge"; }
+        public String getTitle() { return "Rising Edge"; }
+        public String getCategory() { return "Logic"; }
+        public int getHeaderColor() { return ImColor.rgb(180, 110, 45); }
+        public List<SputnikPin> createInputs() {
+            return List.of(new SputnikPin("in", "In", PinType.BOOLEAN, true));
+        }
+        public List<SputnikPin> createOutputs() {
+            return List.of(new SputnikPin("pulse", "Pulse", PinType.BOOLEAN, false));
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            boolean in = ctx.getInputAsBoolean("in", false);
+            Map<String, Object> state = node.getInternalState();
+            boolean prev = Boolean.TRUE.equals(state.get("edge_prev"));
+            state.put("edge_prev", in);
+            ctx.setOutput("pulse", in && !prev);
+        }
+    }
+
     private static class SensorAltitudeHandler implements INodeHandler {
         public String getTypeId() { return "sensor_altitude"; }
         public String getTitle() { return "Altitude"; }
@@ -331,21 +565,105 @@ public final class SputnikNodeRegistry {
                 ctx.setOutput("yaw", yaw);
                 ctx.setOutput("roll", roll);
                 ctx.setOutput("x", fwd.x);
-                ctx.setOutput("dir_x", fwd.x);
                 ctx.setOutput("y", fwd.y);
-                ctx.setOutput("dir_y", fwd.y);
                 ctx.setOutput("z", fwd.z);
-                ctx.setOutput("dir_z", fwd.z);
             } else {
                 ctx.setOutput("pitch", 0.0);
                 ctx.setOutput("yaw", 0.0);
                 ctx.setOutput("roll", 0.0);
                 ctx.setOutput("x", 0.0);
-                ctx.setOutput("dir_x", 0.0);
                 ctx.setOutput("y", 0.0);
-                ctx.setOutput("dir_y", 0.0);
                 ctx.setOutput("z", 1.0);
-                ctx.setOutput("dir_z", 1.0);
+            }
+        }
+    }
+
+    private static class SensorEnvironmentHandler implements INodeHandler {
+        public String getTypeId() { return "sensor_environment"; }
+        public String getTitle() { return "Environment"; }
+        public String getCategory() { return "Sensors"; }
+        public int getHeaderColor() { return ImColor.rgb(90, 70, 150); }
+        public List<SputnikPin> createInputs() { return List.of(); }
+        public List<SputnikPin> createOutputs() {
+            return List.of(
+                    new SputnikPin("gravity", "Gravity", PinType.NUMBER, false),
+                    new SputnikPin("temperature", "Temp C", PinType.NUMBER, false),
+                    new SputnikPin("is_space", "In Space", PinType.BOOLEAN, false),
+                    new SputnikPin("has_atmo", "Has Atmo", PinType.BOOLEAN, false),
+                    new SputnikPin("breathable", "Breathable", PinType.BOOLEAN, false)
+            );
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            var be = ctx.getBlockEntity();
+            if (be != null) {
+                ctx.setOutput("gravity", be.getGravityAcceleration());
+                ctx.setOutput("temperature", (double) be.getTemperature());
+                ctx.setOutput("is_space", be.isInDeepSpace());
+                ctx.setOutput("has_atmo", be.hasAtmosphere());
+                ctx.setOutput("breathable", be.isAtmosphereBreathable());
+            } else {
+                ctx.setOutput("gravity", 9.807);
+                ctx.setOutput("temperature", 20.0);
+                ctx.setOutput("is_space", false);
+                ctx.setOutput("has_atmo", true);
+                ctx.setOutput("breathable", true);
+            }
+        }
+    }
+
+    private static class SensorTransitHandler implements INodeHandler {
+        public String getTypeId() { return "sensor_transit"; }
+        public String getTitle() { return "Transit"; }
+        public String getCategory() { return "Sensors"; }
+        public int getHeaderColor() { return ImColor.rgb(90, 70, 150); }
+        public List<SputnikPin> createInputs() { return List.of(); }
+        public List<SputnikPin> createOutputs() {
+            return List.of(
+                    new SputnikPin("tier", "Ship Tier", PinType.NUMBER, false),
+                    new SputnikPin("progress", "Progress", PinType.NUMBER, false),
+                    new SputnikPin("ready", "Ready", PinType.BOOLEAN, false),
+                    new SputnikPin("cabin_sealed", "Sealed", PinType.BOOLEAN, false)
+            );
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            var be = ctx.getBlockEntity();
+            if (be != null) {
+                ctx.setOutput("tier", (double) be.getTransitTier());
+                ctx.setOutput("progress", be.getTransitProgress());
+                ctx.setOutput("ready", be.isTransitReady());
+                ctx.setOutput("cabin_sealed", be.isCabinSealed());
+            } else {
+                ctx.setOutput("tier", 0.0);
+                ctx.setOutput("progress", 0.0);
+                ctx.setOutput("ready", false);
+                ctx.setOutput("cabin_sealed", false);
+            }
+        }
+    }
+
+    private static class SensorShipResourcesHandler implements INodeHandler {
+        public String getTypeId() { return "sensor_ship_resources"; }
+        public String getTitle() { return "Ship Resources"; }
+        public String getCategory() { return "Sensors"; }
+        public int getHeaderColor() { return ImColor.rgb(90, 70, 150); }
+        public List<SputnikPin> createInputs() { return List.of(); }
+        public List<SputnikPin> createOutputs() {
+            return List.of(
+                    new SputnikPin("fuel_pct", "Fuel %", PinType.NUMBER, false),
+                    new SputnikPin("energy_pct", "Energy %", PinType.NUMBER, false),
+                    new SputnikPin("max_pressure", "Max Press", PinType.NUMBER, false)
+            );
+        }
+        public void execute(SputnikNode node, NodeExecutionContext ctx) {
+            var be = ctx.getBlockEntity();
+            if (be != null) {
+                ctx.setOutput("fuel_pct", be.getShipFuelPercent() * 100.0);
+                ctx.setOutput("energy_pct", be.getShipEnergyPercent() * 100.0);
+                ctx.setOutput("max_pressure", be.getShipMaxTankPressure());
+            } else {
+                ctx.setOutput("fuel_pct", 0.0);
+                ctx.setOutput("energy_pct", 0.0);
+                ctx.setOutput("max_pressure", 0.0);
             }
         }
     }
@@ -375,16 +693,13 @@ public final class SputnikNodeRegistry {
             if (val == null) {
                 str = "---";
             } else if (val instanceof Double d) {
-                str = String.format(Locale.ROOT, "%.3f", d);
+                str = Double.isFinite(d) ? String.format(Locale.ROOT, "%.3f", d) : "0.000";
             } else if (val instanceof Float f) {
-                str = String.format(Locale.ROOT, "%.3f", f);
+                str = Float.isFinite(f) ? String.format(Locale.ROOT, "%.3f", f) : "0.000";
             } else {
                 str = val.toString();
             }
-            node.setCustomString(str);
-            if (ctx.getBlockEntity() != null && val != null) {
-                ctx.getBlockEntity().getDisplayBridge().put("node_" + node.getId(), str);
-            }
+            ctx.setOutput("display_value", str);
         }
     }
 
@@ -404,7 +719,11 @@ public final class SputnikNodeRegistry {
         }
         public void execute(SputnikNode node, NodeExecutionContext ctx) {
             int linkId = (int) Math.round(node.getCustomNumber());
-            if (linkId <= 0) return;
+            if (linkId <= 0) {
+                ctx.setOutput("in", 0.0);
+                ctx.setOutput("active", false);
+                return;
+            }
 
             int sputnikId = 0;
             long gameTime = 0L;
@@ -426,9 +745,12 @@ public final class SputnikNodeRegistry {
             }
             dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.setTransmittedSignal(sputnikId, linkId, sendSignal, gameTime);
 
-            int received = dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.getReceivedSignal(linkId);
-            ctx.setOutput("in", (double) received);
-            ctx.setOutput("active", received > 0);
+            boolean isReceiver = dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.isReceiver(linkId);
+            int feedback = isReceiver
+                    ? dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.getTransmittedSignal(linkId, gameTime)
+                    : dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.getReceivedSignal(linkId);
+            ctx.setOutput("in", (double) feedback);
+            ctx.setOutput("active", feedback > 0);
         }
     }
 
@@ -459,15 +781,34 @@ public final class SputnikNodeRegistry {
             if (chInput instanceof Number n) {
                 channel = n.intValue();
             }
-            if (channel <= 0) return;
+            if (channel <= 0) {
+                ctx.setOutput("in", 0.0);
+                ctx.setOutput("from", 0.0);
+                ctx.setOutput("active", false);
+                return;
+            }
 
             int sputnikId = 0;
             long gameTime = 0L;
+            String dim = "minecraft:overworld";
             if (ctx.getBlockEntity() != null) {
                 sputnikId = ctx.getBlockEntity().getSputnikId();
                 if (ctx.getBlockEntity().getLevel() != null) {
                     gameTime = ctx.getBlockEntity().getLevel().getGameTime();
+                    dim = ctx.getBlockEntity().getLevel().dimension().location().toString();
                 }
+            }
+
+            // Receive before send so same-tick peers don't overwrite before reading
+            var packet = dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.receive(dim, sputnikId, channel, gameTime);
+            if (packet != null) {
+                ctx.setOutput("in", packet.data);
+                ctx.setOutput("from", (double) packet.senderSputnikId);
+                ctx.setOutput("active", true);
+            } else {
+                ctx.setOutput("in", 0.0);
+                ctx.setOutput("from", 0.0);
+                ctx.setOutput("active", false);
             }
 
             Object outVal = ctx.getInput("out");
@@ -478,18 +819,7 @@ public final class SputnikNodeRegistry {
                 } else if (outVal instanceof Boolean b) {
                     sendVal = b ? 1.0 : 0.0;
                 }
-                dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.send(sputnikId, channel, sendVal, gameTime);
-            }
-
-            var packet = dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.receive(sputnikId, channel, gameTime);
-            if (packet != null) {
-                ctx.setOutput("in", packet.data);
-                ctx.setOutput("from", (double) packet.senderSputnikId);
-                ctx.setOutput("active", true);
-            } else {
-                ctx.setOutput("in", 0.0);
-                ctx.setOutput("from", 0.0);
-                ctx.setOutput("active", false);
+                dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.send(dim, sputnikId, channel, sendVal, gameTime);
             }
         }
     }
@@ -519,12 +849,12 @@ public final class SputnikNodeRegistry {
             if (idIn instanceof Number n) {
                 id = n.intValue();
             }
-            if (id < 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
+            if (id <= 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
                 ctx.setOutput("active", false);
                 return;
             }
 
-            IPeripheral peripheral = PeripheralRegistry.getPeripheralById(ctx.getBlockEntity().getLevel(), id);
+            IPeripheral peripheral = SputnikPeripheralScope.find(ctx.getBlockEntity(), id);
             if (peripheral != null) {
                 boolean ignite = ctx.getBooleanInput("ignite", false);
                 peripheral.writeValue("ignition", ignite ? 1.0 : 0.0);
@@ -560,12 +890,12 @@ public final class SputnikNodeRegistry {
             if (idIn instanceof Number n) {
                 id = n.intValue();
             }
-            if (id < 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
+            if (id <= 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
                 ctx.setOutput("current", 0.0);
                 return;
             }
 
-            IPeripheral peripheral = PeripheralRegistry.getPeripheralById(ctx.getBlockEntity().getLevel(), id);
+            IPeripheral peripheral = SputnikPeripheralScope.find(ctx.getBlockEntity(), id);
             if (peripheral != null) {
                 double throttle = Math.max(0.0, Math.min(1.0, ctx.getNumberInput("thrust", 0.0)));
                 peripheral.writeValue("throttle", throttle);
@@ -603,13 +933,13 @@ public final class SputnikNodeRegistry {
             if (idIn instanceof Number n) {
                 id = n.intValue();
             }
-            if (id < 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
+            if (id <= 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
                 ctx.setOutput("cur_pitch", 0.0);
                 ctx.setOutput("cur_yaw", 0.0);
                 return;
             }
 
-            IPeripheral peripheral = PeripheralRegistry.getPeripheralById(ctx.getBlockEntity().getLevel(), id);
+            IPeripheral peripheral = SputnikPeripheralScope.find(ctx.getBlockEntity(), id);
             if (peripheral != null) {
                 double pitch = Math.max(-1.0, Math.min(1.0, ctx.getNumberInput("pitch", 0.0)));
                 double yaw = Math.max(-1.0, Math.min(1.0, ctx.getNumberInput("yaw", 0.0)));
@@ -654,7 +984,7 @@ public final class SputnikNodeRegistry {
             if (idIn instanceof Number n) {
                 id = n.intValue();
             }
-            if (id < 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
+            if (id <= 0 || ctx.getBlockEntity() == null || ctx.getBlockEntity().getLevel() == null) {
                 ctx.setOutput("cur_mode", 0.0);
                 ctx.setOutput("mode_name", "OFF");
                 ctx.setOutput("active", false);
@@ -664,7 +994,7 @@ public final class SputnikNodeRegistry {
                 return;
             }
 
-            IPeripheral peripheral = PeripheralRegistry.getPeripheralById(ctx.getBlockEntity().getLevel(), id);
+            IPeripheral peripheral = SputnikPeripheralScope.find(ctx.getBlockEntity(), id);
             if (peripheral != null) {
                 Object modeIn = ctx.getInput("mode");
                 if (modeIn instanceof Number num) {

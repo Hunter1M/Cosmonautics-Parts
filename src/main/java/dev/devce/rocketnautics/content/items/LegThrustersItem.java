@@ -88,6 +88,14 @@ public class LegThrustersItem extends BaseArmorItem {
         return stack;
     }
 
+    public static boolean isActiveAndPowered(Player player) {
+        ItemStack worn = getWornItem(player);
+        if (worn.isEmpty() || !((LegThrustersItem) worn.getItem()).isActive(worn)) {
+            return false;
+        }
+        return player.hasInfiniteMaterials() || !BacktankUtil.getAllWithAir(player).isEmpty();
+    }
+
     @SubscribeEvent
     public static void entityTickPre(EntityTickEvent.Pre event) {
         if (!(event.getEntity() instanceof Player entity)) return;
@@ -97,7 +105,16 @@ public class LegThrustersItem extends BaseArmorItem {
             entity.getPersistentData().remove("VisualBacktankAir");
 
         List<ItemStack> backtanks = BacktankUtil.getAllWithAir(entity);
-        if (backtanks.isEmpty() && !entity.hasInfiniteMaterials()) return;
+        if (backtanks.isEmpty() && !entity.hasInfiniteMaterials()) {
+            if (entity instanceof FreeMotionEntity fme) {
+                fme.setDampenerForce(0);
+                if (!JetpackItem.isActive(entity)) {
+                    fme.setAmbulant(false);
+                    fme.set6DOFEnabled(false);
+                }
+            }
+            return;
+        }
 
         boolean active = handleInertialDamping(entity);
         if (!active || entity.hasInfiniteMaterials()) return;
@@ -112,13 +129,14 @@ public class LegThrustersItem extends BaseArmorItem {
         }
 
         boolean inFluid = !entity.isEyeInFluidType(NeoForgeMod.EMPTY_TYPE.value());
-        String dimId = level.dimension().location().toString();
-        boolean inSpace = dimId.endsWith("_orbit") || dimId.equals("ad_astra:moon") || dimId.equals("ad_astra:mercury");
+        boolean inSpace = dev.devce.rocketnautics.compat.transit.TransitCompat.isVacuum(level);
 
         int period = inSpace ? 4 : inFluid ? 2 : 1;
 
-        if (level.getGameTime() % period == 0)
+        if (!level.isClientSide && !entity.onGround() && entity.getDeltaMovement().lengthSqr() > 4e-4
+                && level.getGameTime() % period == 0) {
             BacktankUtil.consumeAir(entity, backtanks.getFirst(), RocketConfig.SERVER.legThrusterBaseConsumption.getAsInt());
+        }
     }
 
     private static boolean handleInertialDamping(Player entity) {
@@ -132,7 +150,25 @@ public class LegThrustersItem extends BaseArmorItem {
 
         if (!((LegThrustersItem) wornItem.getItem()).isActive(wornItem)) {
             fme.setDampenerForce(0);
+            if (!JetpackItem.isActive(entity)) {
+                fme.setAmbulant(false);
+                fme.set6DOFEnabled(false);
+            }
             return false;
+        }
+
+        // Standalone 6DOF & inertial dampeners when airborne (anywhere) or in vacuum
+        boolean jetpackActive = JetpackItem.isActive(entity);
+        if (!jetpackActive) {
+            boolean inVacuum = dev.devce.rocketnautics.compat.transit.TransitCompat.isVacuum(entity.level());
+            boolean engageStandalone = !entity.onGround() && !entity.hasLandedInLiquid() && !entity.isInWater();
+            if (engageStandalone || (inVacuum && !entity.onGround())) {
+                fme.set6DOFEnabled(true);
+                fme.setAmbulant(true);
+            } else if (entity.onGround() || entity.hasLandedInLiquid()) {
+                fme.setAmbulant(false);
+                fme.set6DOFEnabled(false);
+            }
         }
 
         UUID relativeID = wornItem.get(RocketDataComponents.DAMPENER_RELATIVE_SUBLEVEL);
@@ -155,13 +191,15 @@ public class LegThrustersItem extends BaseArmorItem {
     }
 
     public static boolean legThrustersActive(Player entity) {
-        if (entity.hasInfiniteMaterials() || !isWornBy(entity)) {
+        if (!isWornBy(entity)) {
             return false;
         }
 
-        List<ItemStack> backtanks = BacktankUtil.getAllWithAir(entity);
-        if (backtanks.isEmpty()) {
-            return false;
+        if (!entity.hasInfiniteMaterials()) {
+            List<ItemStack> backtanks = BacktankUtil.getAllWithAir(entity);
+            if (backtanks.isEmpty()) {
+                return false;
+            }
         }
 
         ItemStack worn = getWornItem(entity);

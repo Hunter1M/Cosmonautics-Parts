@@ -71,21 +71,21 @@ public final class FluidMassHelper {
             return RocketConfig.SERVER.heavyFuelMassPerBucket.get() * multiplier;
         }
 
-        if (stack.is(TAG_KEROSENE) || stack.is(TAG_GASOLINE) || stack.is(TAG_NAPHTHA) || stack.is(TAG_ETHANOL)
-                || stack.is(RocketTags.FluidTags.ROCKET_FUEL.tag)) {
-            return RocketConfig.SERVER.rocketFuelMassPerBucket.get() * multiplier;
-        }
-
-        if (stack.is(TAG_LPG) || stack.is(TAG_PETROLEUM_GAS)) {
-            return 0.5 * baseScale;
-        }
-
         if (stack.is(TAG_HYDROGEN)) {
             return 0.1 * baseScale;
         }
 
         if (stack.is(TAG_AIR) || stack.is(TAG_OXYGEN)) {
             return 0.05 * baseScale;
+        }
+
+        if (stack.is(TAG_LPG) || stack.is(TAG_PETROLEUM_GAS)) {
+            return 0.5 * baseScale;
+        }
+
+        if (stack.is(TAG_KEROSENE) || stack.is(TAG_GASOLINE) || stack.is(TAG_NAPHTHA) || stack.is(TAG_ETHANOL)
+                || stack.is(RocketTags.FluidTags.ROCKET_FUEL.tag)) {
+            return RocketConfig.SERVER.rocketFuelMassPerBucket.get() * multiplier;
         }
 
         if (stack.is(Fluids.WATER) || stack.is(FluidTags.WATER)) {

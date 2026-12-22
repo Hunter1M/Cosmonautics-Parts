@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rocketnautics:space_helmet", "required": false },
+    { "id": "rocketnautics:jetpack", "required": false }
+  ]
+}

@@ -2,6 +2,7 @@ package dev.devce.rocketnautics.content.blocks.mfd.cartridge;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.devce.rocketnautics.RocketNautics;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
@@ -13,12 +14,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 public class CartridgeManager {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Map<String, CachedMeta> METADATA_CACHE = new ConcurrentHashMap<>();
+    private static final long CACHE_CHECK_INTERVAL_MS = 2000L;
+
+    private record CachedMeta(long lastCheckedMs, long lastModifiedMs, CartridgeMetadata meta) {}
 
     public static class CartridgeMetadata {
         public String title = "";
@@ -36,25 +45,109 @@ public class CartridgeManager {
         }
     }
 
-    public static CartridgeMetadata getMetadata(String id) {
-        Path metaFile = getCartridgeDir(id).resolve("metadata.json");
-        if (Files.exists(metaFile)) {
-            try (Reader reader = Files.newBufferedReader(metaFile)) {
-                CartridgeMetadata meta = GSON.fromJson(reader, CartridgeMetadata.class);
-                if (meta != null) return meta;
-            } catch (Exception ignored) {}
+    private static String sanitizeId(String id) {
+        if (id == null || id.trim().isEmpty()) {
+            return "default";
         }
-        return new CartridgeMetadata(id, "Anonymous", "1.0.0", "");
+        return id.replaceAll("[^a-zA-Z0-9_-]", "_");
     }
 
-    public static void saveMetadata(String id, CartridgeMetadata meta) {
-        Path metaFile = getCartridgeDir(id).resolve("metadata.json");
+    /**
+     * Read-only lookup for an existing cartridge directory. Never creates directories or files on disk.
+     */
+    public static Path getCartridgeDirIfPresent(String id) {
+        return resolveExistingCartridgeDir(id);
+    }
+
+    private static Path resolveExistingCartridgeDir(String id) {
+        String cleanId = sanitizeId(id);
+        Path gameDirCartridge = FMLPaths.GAMEDIR.get().resolve("cartridges").resolve(cleanId);
+        if (Files.exists(gameDirCartridge.resolve("main.lua")) || Files.exists(gameDirCartridge.resolve("metadata.json"))) {
+            return gameDirCartridge;
+        }
+        try {
+            var server = ServerLifecycleHooks.getCurrentServer();
+            if (server != null) {
+                Path worldCartridge = server.getWorldPath(LevelResource.ROOT).resolve("cartridges").resolve(cleanId);
+                if (Files.exists(worldCartridge.resolve("main.lua")) || Files.exists(worldCartridge.resolve("metadata.json"))) {
+                    return worldCartridge;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /**
+     * Read-only metadata lookup suitable for client tooltips. Never creates directories or files.
+     */
+    public static CartridgeMetadata getMetadataIfPresent(String id) {
+        String cleanId = sanitizeId(id);
+        long now = System.currentTimeMillis();
+        CachedMeta cached = METADATA_CACHE.get(cleanId);
+        if (cached != null && now - cached.lastCheckedMs < CACHE_CHECK_INTERVAL_MS) {
+            return cached.meta;
+        }
+
+        Path dir = resolveExistingCartridgeDir(cleanId);
+        if (dir == null) {
+            CartridgeMetadata fallback = new CartridgeMetadata(id, "Anonymous", "1.0.0", "");
+            METADATA_CACHE.put(cleanId, new CachedMeta(now, -1L, fallback));
+            return fallback;
+        }
+
+        Path metaFile = dir.resolve("metadata.json");
+        if (Files.exists(metaFile)) {
+            try {
+                long mtime = Files.getLastModifiedTime(metaFile).toMillis();
+                if (cached != null && cached.lastModifiedMs == mtime) {
+                    METADATA_CACHE.put(cleanId, new CachedMeta(now, mtime, cached.meta));
+                    return cached.meta;
+                }
+                try (Reader reader = Files.newBufferedReader(metaFile)) {
+                    CartridgeMetadata meta = GSON.fromJson(reader, CartridgeMetadata.class);
+                    if (meta != null) {
+                        METADATA_CACHE.put(cleanId, new CachedMeta(now, mtime, meta));
+                        return meta;
+                    }
+                }
+            } catch (Exception e) {
+                RocketNautics.LOGGER.warn("[CartridgeManager] Failed to read metadata for '{}': {}", cleanId, e.getMessage());
+            }
+        }
+
+        CartridgeMetadata fallback = new CartridgeMetadata(id, "Anonymous", "1.0.0", "");
+        METADATA_CACHE.put(cleanId, new CachedMeta(now, -1L, fallback));
+        return fallback;
+    }
+
+    public static CartridgeMetadata getMetadata(String id) {
+        return getMetadataIfPresent(id);
+    }
+
+    public static boolean saveMetadata(String id, CartridgeMetadata meta) {
+        String cleanId = sanitizeId(id);
+        Path metaFile = getCartridgeDir(cleanId).resolve("metadata.json");
+        Path tmpFile = metaFile.resolveSibling("metadata.json.tmp");
         try {
             Files.createDirectories(metaFile.getParent());
-            try (Writer writer = Files.newBufferedWriter(metaFile)) {
+            try (Writer writer = Files.newBufferedWriter(tmpFile)) {
                 GSON.toJson(meta, writer);
             }
-        } catch (IOException ignored) {}
+            try {
+                Files.move(tmpFile, metaFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmpFile, metaFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            long mtime = Files.exists(metaFile) ? Files.getLastModifiedTime(metaFile).toMillis() : -1L;
+            METADATA_CACHE.put(cleanId, new CachedMeta(System.currentTimeMillis(), mtime, meta));
+            return true;
+        } catch (IOException e) {
+            try {
+                Files.deleteIfExists(tmpFile);
+            } catch (IOException ignored) {}
+            RocketNautics.LOGGER.error("[CartridgeManager] Failed to save metadata for '{}'", cleanId, e);
+            return false;
+        }
     }
 
     public static Path getCartridgesDir() {
@@ -62,16 +155,15 @@ public class CartridgeManager {
         if (!Files.exists(dir)) {
             try {
                 Files.createDirectories(dir);
-            } catch (IOException ignored) {}
+            } catch (IOException e) {
+                RocketNautics.LOGGER.warn("[CartridgeManager] Failed to create cartridges dir: {}", e.getMessage());
+            }
         }
         return dir;
     }
 
     public static Path getCartridgeDir(String id) {
-        if (id == null || id.trim().isEmpty()) {
-            id = "default";
-        }
-        String cleanId = id.replaceAll("[^a-zA-Z0-9_-]", "_");
+        String cleanId = sanitizeId(id);
 
         Path gameDirCartridge = FMLPaths.GAMEDIR.get().resolve("cartridges").resolve(cleanId);
         if (Files.exists(gameDirCartridge.resolve("main.lua"))) {
@@ -106,47 +198,32 @@ public class CartridgeManager {
                             """);
                 }
             } catch (IOException e) {
-                e.printStackTrace();
+                RocketNautics.LOGGER.error("[CartridgeManager] Failed to initialize cartridge '{}'", cleanId, e);
             }
         }
         return gameDirCartridge;
     }
 
     public static List<String> listCartridges() {
-        List<String> list = new ArrayList<>();
-        Path base = getCartridgesDir();
-        if (Files.exists(base) && Files.isDirectory(base)) {
+        Set<String> names = new LinkedHashSet<>();
+        listDirsInto(FMLPaths.GAMEDIR.get().resolve("cartridges"), names);
+        try {
+            var server = ServerLifecycleHooks.getCurrentServer();
+            if (server != null) {
+                listDirsInto(server.getWorldPath(LevelResource.ROOT).resolve("cartridges"), names);
+            }
+        } catch (Throwable ignored) {}
+        return new ArrayList<>(names);
+    }
+
+    private static void listDirsInto(Path base, Set<String> out) {
+        if (base != null && Files.exists(base) && Files.isDirectory(base)) {
             try (Stream<Path> stream = Files.list(base)) {
                 stream.filter(Files::isDirectory)
                         .map(p -> p.getFileName().toString())
-                        .forEach(list::add);
+                        .forEach(out::add);
             } catch (IOException e) {
-                e.printStackTrace();
-            }
-        }
-        return list;
-    }
-
-    public static void importFiles(String cartridgeId, List<Path> sourcePaths) {
-        Path targetDir = getCartridgeDir(cartridgeId);
-        Path assetsDir = targetDir.resolve("assets");
-        try {
-            Files.createDirectories(assetsDir);
-        } catch (IOException ignored) {}
-
-        for (Path src : sourcePaths) {
-            if (!Files.exists(src)) continue;
-            try {
-                String fileName = src.getFileName().toString();
-                Path dest;
-                if (fileName.endsWith(".lua") || fileName.equals("metadata.json")) {
-                    dest = targetDir.resolve(fileName);
-                } else {
-                    dest = assetsDir.resolve(fileName);
-                }
-                Files.copy(src, dest, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException e) {
-                e.printStackTrace();
+                RocketNautics.LOGGER.warn("[CartridgeManager] Failed to list cartridges in '{}': {}", base, e.getMessage());
             }
         }
     }

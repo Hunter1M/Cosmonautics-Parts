@@ -62,7 +62,7 @@ public class ExplosionSmokeParticle extends BaseAshSmokeParticle {
         return j | k << 16;
     }
 
-    private static SpriteSet CURRENT_SPRITES;
+    private static volatile SpriteSet CURRENT_SPRITES;
 
     public static SpriteSet getSprites() {
         return CURRENT_SPRITES;

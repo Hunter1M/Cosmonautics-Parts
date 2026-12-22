@@ -6,6 +6,7 @@ import dev.devce.rocketnautics.RocketConfig;
 import dev.devce.rocketnautics.api.FreeMotionEntity;
 import dev.devce.rocketnautics.api.capability.IBacktank;
 import dev.devce.rocketnautics.api.capability.JetpackFluidHandlerItemStack;
+import dev.devce.rocketnautics.content.blocks.RocketFuelProperties;
 import dev.devce.rocketnautics.content.physics.GlobalSpacePhysicsHandler;
 import dev.devce.rocketnautics.mixin.BucketItemAccessor;
 import dev.devce.rocketnautics.network.FreeMotionSetupPayload;
@@ -64,16 +65,19 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
         AnchorBootsItem.accelerateDescentNearBlock(event);
 
         ItemStack worn = getWornItem(player);
+        boolean legThrustersStandalone = LegThrustersItem.isActiveAndPowered(player);
         if (!(worn.getItem() instanceof JetpackItem j)) {
-            fme.setAmbulant(false);
-            if (fme.is6DOFEnabled()) {
-                fme.set6DOFEnabled(false);
+            if (!legThrustersStandalone) {
+                fme.setAmbulant(false);
+                if (fme.is6DOFEnabled()) {
+                    fme.set6DOFEnabled(false);
+                }
             }
             return;
         }
 
         List<ItemStack> backtanks = BacktankUtil.getAllWithAir(player);
-        if (backtanks.isEmpty()) {
+        if (backtanks.isEmpty() && !player.hasInfiniteMaterials()) {
             fme.setAmbulant(false);
             setActive(worn, false);
             if (fme.is6DOFEnabled()) {
@@ -82,17 +86,24 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
             return;
         }
 
-        if (!fme.isAmbulant() && fme.is6DOFEnabled() && (player.onGround() || player.hasLandedInLiquid())) {
+        if (!fme.isAmbulant() && fme.is6DOFEnabled() && !legThrustersStandalone && (player.onGround() || player.hasLandedInLiquid())) {
             fme.set6DOFEnabled(false);
             setActive(worn, false);
             return;
         }
 
         if (isActive(player)) {
-            applyJetpackPhysics(player);
-            fme.set6DOFEnabled(true);
-            fme.setAmbulant(true);
-        } else {
+            if (applyJetpackPhysics(player)) {
+                fme.set6DOFEnabled(true);
+                fme.setAmbulant(true);
+            } else {
+                if (!legThrustersStandalone) {
+                    fme.setAmbulant(false);
+                    fme.set6DOFEnabled(false);
+                }
+                setActive(worn, false);
+            }
+        } else if (!legThrustersStandalone) {
             fme.setAmbulant(false);
         }
     }
@@ -103,9 +114,10 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
             player.getPersistentData().remove("VisualBacktankAir");
 
         if (!(player instanceof FreeMotionEntity fme)) return false;
+        boolean wasAmbulant = fme.isAmbulant();
         fme.setAmbulant(false);
 
-        if (!fme.is6DOFEnabled()) return false;
+        if (!fme.is6DOFEnabled() && !isActive(player)) return false;
 
         ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
         if (!(chest.getItem() instanceof JetpackItem)) {
@@ -114,12 +126,20 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
         var cap = chest.getCapability(Capabilities.FluidHandler.ITEM);
         if (cap == null) return false;
 
-        int baseConsumption = RocketConfig.SERVER.jetpackThrustConsumption.get();
-        int thrustConsumption = fme.isAmbulant() ? baseConsumption : 0;
-        int drain = cap.drain(thrustConsumption, IFluidHandler.FluidAction.SIMULATE).getAmount();
-        if (drain < thrustConsumption) return false;
-
+        int baseConsumption = Math.max(0, RocketConfig.SERVER.jetpackThrustConsumption.get());
+        FluidStack contained = cap.getFluidInTank(0);
         if (!player.hasInfiniteMaterials()) {
+            if (baseConsumption > 0 && contained.isEmpty()) {
+                return false;
+            }
+            float fuelMult = RocketFuelProperties.forFuel(contained).consumptionMultiplier();
+            int thrustConsumption = (baseConsumption > 0 && (wasAmbulant || isActive(player)))
+                    ? Math.max(1, Math.round(baseConsumption * fuelMult))
+                    : 0;
+            int drain = cap.drain(thrustConsumption, IFluidHandler.FluidAction.SIMULATE).getAmount();
+            if (drain < thrustConsumption) {
+                return false;
+            }
             cap.drain(thrustConsumption, IFluidHandler.FluidAction.EXECUTE);
         }
 
@@ -154,8 +174,12 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
             boolean nowActive = !j.isActive(worn);
             j.setActive(worn, nowActive);
 
+            net.minecraft.world.item.ItemStack wornLegs = LegThrustersItem.getWornItem(player);
+            boolean legActive = wornLegs.getItem() instanceof LegThrustersItem lti && lti.isActive(wornLegs);
+            boolean sixDof = nowActive || legActive;
+
             fme.setAmbulant(nowActive);
-            if (nowActive) fme.set6DOFEnabled(true);
+            fme.set6DOFEnabled(sixDof);
 
             if (!nowActive) {
                 player.setSwimming(false);
@@ -164,7 +188,7 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
 
             PacketDistributor.sendToPlayer(player,
                 new FreeMotionSetupPayload(
-                    true,
+                    sixDof,
                     nowActive,
                     fme.getMovementAcceleration(),
                     fme.getDampenerForce()
@@ -225,13 +249,16 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
         if (action != ClickAction.SECONDARY) return false;
         var otherCap = other.getCapability(Capabilities.FluidHandler.ITEM);
         if (otherCap != null) {
-            FluidStack drainable = otherCap.drain(new FluidStack(Fluids.LAVA, Integer.MAX_VALUE), IFluidHandler.FluidAction.SIMULATE);
+            FluidStack drainable = otherCap.drain(Integer.MAX_VALUE, IFluidHandler.FluidAction.SIMULATE);
             if (!drainable.isEmpty()) {
                 var ourCap = me.getCapability(Capabilities.FluidHandler.ITEM);
                 if (ourCap != null) {
                     int fillable = ourCap.fill(drainable, IFluidHandler.FluidAction.SIMULATE);
-                    FluidStack drained = otherCap.drain(new FluidStack(Fluids.LAVA, fillable), IFluidHandler.FluidAction.EXECUTE);
-                    ourCap.fill(drained, IFluidHandler.FluidAction.EXECUTE);
+                    if (fillable <= 0) return false;
+                    FluidStack drained = otherCap.drain(drainable.copyWithAmount(fillable), IFluidHandler.FluidAction.EXECUTE);
+                    if (drained.isEmpty()) return false;
+                    int filled = ourCap.fill(drained, IFluidHandler.FluidAction.EXECUTE);
+                    if (filled <= 0) return false;
                     carriedSlotAccess.set(otherCap.getContainer());
                     if (other.getItem() instanceof BucketItem b) {
                         ((BucketItemAccessor) b).rocketnautics$playEmptySound(player, player.level(), player.blockPosition());
@@ -288,16 +315,17 @@ public class JetpackItem extends BaseArmorItem implements IBacktank {
     public Integer setAir(ItemStack backtank, int newAir) {
         var cap = backtank.getCapability(Capabilities.FluidHandler.ITEM);
         if (cap == null) return IBacktank.super.setAir(backtank, newAir);
+        int clamped = Mth.clamp(newAir, 0, Math.max(0, cap.getTankCapacity(0)));
         FluidStack contained = cap.getFluidInTank(0);
-        if (contained.isEmpty() && newAir > 0) {
-            contained = new FluidStack(Fluids.LAVA, newAir);
-            cap.fill(contained, IFluidHandler.FluidAction.EXECUTE);
-        } else if (newAir > contained.getAmount()) {
-            FluidStack fill = contained.copyWithAmount(newAir - contained.getAmount());
+        int previous = contained.getAmount();
+        if (contained.isEmpty() && clamped > 0) {
+            cap.fill(new FluidStack(Fluids.LAVA, clamped), IFluidHandler.FluidAction.EXECUTE);
+        } else if (clamped > previous) {
+            FluidStack fill = contained.copyWithAmount(clamped - previous);
             cap.fill(fill, IFluidHandler.FluidAction.EXECUTE);
-        } else if (newAir < contained.getAmount()) {
-            cap.drain(contained.getAmount() - newAir, IFluidHandler.FluidAction.EXECUTE);
+        } else if (clamped < previous) {
+            cap.drain(previous - clamped, IFluidHandler.FluidAction.EXECUTE);
         }
-        return contained.getAmount();
+        return previous;
     }
 }

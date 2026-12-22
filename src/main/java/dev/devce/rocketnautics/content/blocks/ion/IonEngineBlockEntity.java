@@ -15,7 +15,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.energy.EnergyStorage;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import org.jetbrains.annotations.Nullable;
 
@@ -31,15 +30,17 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
     public static final double MAX_VACUUM_THRUST = 180.0; // 180 N at 100% throttle in vacuum
 
     public ThrustBehaviour thrust;
-    public boolean currentlyBurning = false;
+    public volatile boolean currentlyBurning = false;
     private boolean computerActive = false;
     private float computerThrottle = 0.0f;
     private boolean energyShortage = false;
-    private boolean obstructed = false;
+    private volatile boolean obstructed = false;
     private int currentEnergyUsage = 0;
     private double currentThrustCalculated = 0.0;
+    private int lastSyncedEnergy = -1;
 
-    private final CustomEnergyStorage energyStorage = new CustomEnergyStorage(10000, 500);
+    private final dev.devce.rocketnautics.content.energy.CustomEnergyStorage energyStorage =
+            new dev.devce.rocketnautics.content.energy.CustomEnergyStorage(10000, 500, 0, this::setChanged);
 
     public IonEngineBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -63,6 +64,9 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
         return null; // Pure redstone/computer control, no scroll display
     }
 
+    private record PhysicsSnapshot(boolean active) {}
+    private volatile PhysicsSnapshot physicsSnapshot = new PhysicsSnapshot(false);
+
     @Override
     public void tick() {
         super.tick();
@@ -70,12 +74,16 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
 
         Direction facing = getThrustDirection();
         BlockPos exhaustPos = worldPosition.relative(facing);
+        boolean prevObstructed = this.obstructed;
         this.obstructed = level.getBlockState(exhaustPos).isSolidRender(level, exhaustPos);
 
         float throttle = getEffectiveThrottle();
         boolean shouldBurn = throttle > 0.0f && !obstructed;
 
         if (!level.isClientSide) {
+            boolean prevBurning = this.currentlyBurning;
+            boolean prevShortage = this.energyShortage;
+            int prevEnergy = energyStorage.getEnergyStored();
             if (shouldBurn) {
                 int requiredFE = Math.max(1, (int) Math.round(MAX_ENERGY_USAGE * throttle));
                 if (energyStorage.getEnergyStored() >= requiredFE) {
@@ -97,7 +105,13 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
                 this.currentThrustCalculated = 0.0;
             }
 
-            if (level.getGameTime() % 4 == 0) {
+            if (energyStorage.getEnergyStored() != prevEnergy) {
+                setChanged();
+            }
+            boolean energySignificantlyChanged = Math.abs(energyStorage.getEnergyStored() - lastSyncedEnergy) >= 1000;
+            if (prevBurning != currentlyBurning || prevShortage != energyShortage || prevObstructed != obstructed
+                    || (energySignificantlyChanged && level.getGameTime() % 20 == 0)) {
+                lastSyncedEnergy = energyStorage.getEnergyStored();
                 sendData();
             }
         }
@@ -115,11 +129,12 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
                 new Vec3(facing.getStepX(), facing.getStepY(), facing.getStepZ()),
                 currentlyBurning
         );
+        physicsSnapshot = new PhysicsSnapshot(currentlyBurning && !obstructed);
     }
 
     @Override
     public void sable$physicsTick(ServerSubLevel serverSubLevel, RigidBodyHandle handle, double deltaTime) {
-        if (currentlyBurning && !obstructed) {
+        if (physicsSnapshot.active()) {
             thrust.applyPhysicsForce(handle, deltaTime);
         }
     }
@@ -144,13 +159,22 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
     @Override
     public void setActive(boolean active) {
         this.computerActive = active;
+        if (active && this.computerThrottle <= 0.0f) {
+            this.computerThrottle = 1.0f;
+        }
         notifyUpdate();
     }
 
     @Override
     public void setThrottle(float throttle) {
-        this.computerThrottle = throttle;
+        float clamped = Float.isFinite(throttle) ? Math.clamp(throttle, 0.0f, 1.0f) : 0.0f;
+        this.computerThrottle = clamped;
+        this.computerActive = clamped > 0.0f;
         notifyUpdate();
+    }
+
+    public int getCurrentEnergyUsage() {
+        return currentlyBurning ? currentEnergyUsage : 0;
     }
 
     @Override
@@ -167,19 +191,20 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
     public double readValue(String key) {
         if ("active".equals(key) || "ignition".equals(key)) return isActive() ? 1.0 : 0.0;
         if ("thrust".equals(key)) return currentThrustCalculated;
-        if ("throttle".equals(key)) return computerThrottle;
+        if ("throttle".equals(key)) return currentlyBurning ? getEffectiveThrottle() : 0.0;
         return 0;
     }
 
     @Override
     public void writeValue(String key, double value) {
+        if (!Double.isFinite(value)) return;
         if ("ignition".equals(key) || "active".equals(key)) {
             setActive(value > 0.5);
         } else if ("throttle".equals(key)) {
             setThrottle((float) value);
         } else if ("thrust".equals(key)) {
             setActive(value > 0);
-            setThrottle((float) value);
+            setThrottle((float) (value / MAX_VACUUM_THRUST));
         }
     }
 
@@ -227,7 +252,7 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
                 .append(Component.literal(signal + "/15 (" + pct + "%)").withStyle(signal > 0 ? ChatFormatting.AQUA : ChatFormatting.GRAY)));
 
         tooltip.add(Component.literal("  Thrust: ")
-                .append(Component.literal(String.format("%.1f N", currentThrustCalculated)).withStyle(ChatFormatting.GOLD)));
+                .append(Component.literal(String.format(java.util.Locale.ROOT, "%.1f N", currentThrustCalculated)).withStyle(ChatFormatting.GOLD)));
 
         tooltip.add(Component.literal("  Consumption: ")
                 .append(Component.literal(currentEnergyUsage + " FE/t").withStyle(ChatFormatting.AQUA)));
@@ -262,19 +287,5 @@ public class IonEngineBlockEntity extends AbstractThrusterBlockEntity {
         energyStorage.setEnergy(tag.getInt("Energy"));
         this.currentEnergyUsage = tag.getInt("EnergyUsage");
         this.currentThrustCalculated = tag.getDouble("ThrustVal");
-    }
-
-    public static class CustomEnergyStorage extends EnergyStorage {
-        public CustomEnergyStorage(int capacity, int maxReceive) {
-            super(capacity, maxReceive, 0);
-        }
-
-        public void extractEnergyInternal(int amount) {
-            this.energy = Math.max(0, this.energy - amount);
-        }
-
-        public void setEnergy(int energy) {
-            this.energy = energy;
-        }
     }
 }

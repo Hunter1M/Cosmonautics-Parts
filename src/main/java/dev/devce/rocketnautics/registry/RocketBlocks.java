@@ -77,6 +77,10 @@ import net.neoforged.neoforge.common.Tags;
 public class RocketBlocks {
         private static final SimulatedRegistrate REGISTRATE = RocketNautics.getRegistrate();
 
+        static {
+                REGISTRATE.setCreativeTab(RocketTabs.RESOURCE_TAB);
+        }
+
         public static final BlockEntry<CasingBlock> TITANIUM_CASING = REGISTRATE.block("titanium_casing", CasingBlock::new)
                         .initialProperties(() -> Blocks.IRON_BLOCK).properties(p -> p.mapColor(MapColor.TERRACOTTA_PINK))
                         .transform(BuilderTransformers.casing(() -> RocketSpriteShifts.TITANIUM_CASING)).tag(RocketTags.BlockTags.LIGHT.tag)
@@ -162,12 +166,12 @@ public class RocketBlocks {
 
 	public static final BlockEntry<HoseAnchorBlock> HOSE_ANCHOR = REGISTRATE.block("hose_anchor", HoseAnchorBlock::new)
 			.initialProperties(() -> Blocks.IRON_BLOCK).properties(BlockBehaviour.Properties::noOcclusion)
-			.transform(pickaxeOnly()).transform(existingDirectionalModel("hose_anchor")).item(RocketBlockItem::new)
+			.transform(pickaxeOnly()).transform(handAuthoredBlockstate()).item(RocketBlockItem::new)
 			.transform(RocketItems.noGeneratedModel()).build().register();
 
 	public static final BlockEntry<DrainValveBlock> DRAIN_VALVE = REGISTRATE.block("drain_valve", DrainValveBlock::new)
 			.initialProperties(() -> Blocks.COPPER_BLOCK).properties(BlockBehaviour.Properties::noOcclusion)
-			.transform(pickaxeOnly()).transform(existingDirectionalModel("drain_valve")).item(RocketBlockItem::new)
+			.transform(pickaxeOnly()).transform(handAuthoredBlockstate()).item(RocketBlockItem::new)
 			.transform(RocketItems.noGeneratedModel()).build().register();
 
         public static final BlockEntry<dev.devce.rocketnautics.content.blocks.solar.SolarPanelBlock> SOLAR_PANEL = REGISTRATE
@@ -402,7 +406,7 @@ public class RocketBlocks {
 			.register();
 
         public static final BlockEntry<MFDBlock> MFD = REGISTRATE.block("mfd", MFDBlock::new).initialProperties(() -> Blocks.IRON_BLOCK)
-                        .transform(pickaxeOnly()).transform(existingDirectionalModel("mfd")).tag(RocketTags.BlockTags.LIGHT.tag)
+                        .transform(pickaxeOnly()).transform(handAuthoredBlockstate()).tag(RocketTags.BlockTags.LIGHT.tag)
                         .item(RocketBlockItem::new).build().register();
 
         public static final BlockEntry<dev.devce.rocketnautics.content.blocks.gyrodyne.GyrodyneBlock> GYRODYNE = REGISTRATE
@@ -505,12 +509,189 @@ public class RocketBlocks {
                         .transform(RocketItems.noGeneratedModel())
                         .build().register();
 
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.rcs_tank.RCSTankBlock> RCS_TANK = REGISTRATE
+                        .block("rcs_tank", dev.devce.rocketnautics.content.blocks.rcs_tank.RCSTankBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(2.0f).isRedstoneConductor((p1, p2, p3) -> true))
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.LIGHT.tag)
+                        .blockstate((ctx, prov) -> prov.simpleBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/rcs_tank"))))
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.charge_pad.GasChargePadBlock> GAS_CHARGE_PAD = REGISTRATE
+                        .block("gas_charge_pad", dev.devce.rocketnautics.content.blocks.charge_pad.GasChargePadBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(2.0f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.LIGHT.tag)
+                        .blockstate((ctx, prov) -> prov.simpleBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/gas_charge_pad"))))
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldProjectorBlock> FORCEFIELD_PROJECTOR = REGISTRATE
+                        .block("forcefield_projector", dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldProjectorBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(2.5f))
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.LIGHT.tag)
+                        .transform(handAuthoredBlockstate())
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldBlock> FORCEFIELD = REGISTRATE
+                        .block("forcefield", dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldBlock::new)
+                        .initialProperties(() -> Blocks.GLASS)
+                        .properties(p -> p.sound(SoundType.AMETHYST).strength(-1.0f, 3600000.0f).noOcclusion().noLootTable().lightLevel(s -> 8))
+                        .blockstate((ctx, prov) -> prov.simpleBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/forcefield"))))
+                        .register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.landing_pad.LandingPadBlock> LANDING_PAD = REGISTRATE
+                        .block("landing_pad", dev.devce.rocketnautics.content.blocks.landing_pad.LandingPadBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(3.0f))
+                        .transform(pickaxeOnly())
+                        .blockstate((ctx, prov) -> prov.simpleBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/landing_pad"))))
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.umbilical.FuelingUmbilicalBlock> FUELING_UMBILICAL = REGISTRATE
+                        .block("fueling_umbilical", dev.devce.rocketnautics.content.blocks.umbilical.FuelingUmbilicalBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.COPPER).strength(2.5f))
+                        .transform(pickaxeOnly())
+                        .transform(handAuthoredBlockstate())
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.monitoring.MonitoringStationBlock> MONITORING_STATION = REGISTRATE
+                        .block("monitoring_station", dev.devce.rocketnautics.content.blocks.monitoring.MonitoringStationBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(2.5f))
+                        .transform(pickaxeOnly())
+                        .blockstate((ctx, prov) -> prov.horizontalBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/monitoring_station"))))
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.docking.DockingPortBlock> DOCKING_PORT = REGISTRATE
+                        .block("docking_port", dev.devce.rocketnautics.content.blocks.docking.DockingPortBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(3.0f))
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.LIGHT.tag)
+                        .transform(handAuthoredBlockstate())
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.docking.DockingSealBlock> DOCKING_SEAL = REGISTRATE
+                        .block("docking_seal", dev.devce.rocketnautics.content.blocks.docking.DockingSealBlock::new)
+                        .initialProperties(() -> Blocks.GLASS)
+                        .properties(p -> p.strength(-1.0f, 3600000.0f).noCollission().noOcclusion().noLootTable()
+                                        .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK))
+                        .blockstate((ctx, prov) -> prov.simpleBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/docking_seal"))))
+                        .register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.pressurized_tank.PressurizedTankBlock> PRESSURIZED_TANK = REGISTRATE
+                        .block("pressurized_tank", dev.devce.rocketnautics.content.blocks.pressurized_tank.PressurizedTankBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(3.5f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.LIGHT.tag)
+                        .blockstate((ctx, prov) -> prov.simpleBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/pressurized_tank"))))
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlock> NUCLEAR_THRUSTER = REGISTRATE
+                        .block("nuclear_thruster", dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(4.0f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.THRUSTERS.tag)
+                        .transform(handAuthoredBlockstate())
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.holo.HoloPlanetSelectorBlock> HOLO_PLANET_SELECTOR = REGISTRATE
+                        .block("holo_planet_selector", dev.devce.rocketnautics.content.blocks.holo.HoloPlanetSelectorBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(2.5f).noOcclusion().lightLevel(s -> 6))
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.LIGHT.tag)
+                        .blockstate((ctx, prov) -> prov.simpleBlock(ctx.getEntry(),
+                                        prov.models().getExistingFile(RocketNautics.path("block/holo_planet_selector"))))
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.microwave.MicrowaveTransmitterBlock> MICROWAVE_TRANSMITTER = REGISTRATE
+                        .block("microwave_transmitter", dev.devce.rocketnautics.content.blocks.microwave.MicrowaveTransmitterBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.COPPER).strength(2.5f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .tag(RocketTags.BlockTags.LIGHT.tag)
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.microwave.MicrowaveReceiverBlock> MICROWAVE_RECEIVER = REGISTRATE
+                        .block("microwave_receiver", dev.devce.rocketnautics.content.blocks.microwave.MicrowaveReceiverBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.COPPER).strength(2.5f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.laser_drill.OrbitalLaserDrillBlock> ORBITAL_LASER_DRILL = REGISTRATE
+                        .block("orbital_laser_drill", dev.devce.rocketnautics.content.blocks.laser_drill.OrbitalLaserDrillBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(3.5f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .tag(BlockTags.NEEDS_IRON_TOOL)
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.railgun.CargoRailgunBlock> CARGO_RAILGUN = REGISTRATE
+                        .block("cargo_railgun", dev.devce.rocketnautics.content.blocks.railgun.CargoRailgunBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(3.5f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .tag(BlockTags.NEEDS_IRON_TOOL)
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.gravity.GravityControllerBlock> GRAVITY_CONTROLLER = REGISTRATE
+                        .block("gravity_controller", dev.devce.rocketnautics.content.blocks.gravity.GravityControllerBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(3.0f).noOcclusion())
+                        .transform(pickaxeOnly())
+                        .tag(BlockTags.NEEDS_IRON_TOOL)
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
+        public static final BlockEntry<dev.devce.rocketnautics.content.blocks.atmosphere.AtmosphereDetectorBlock> ATMOSPHERE_DETECTOR = REGISTRATE
+                        .block("atmosphere_detector", dev.devce.rocketnautics.content.blocks.atmosphere.AtmosphereDetectorBlock::new)
+                        .initialProperties(() -> Blocks.IRON_BLOCK)
+                        .properties(p -> p.sound(SoundType.METAL).strength(2.0f))
+                        .transform(pickaxeOnly())
+                        .item(RocketBlockItem::new).transform(RocketItems.noGeneratedModel())
+                        .build().register();
+
         static {
                 REGISTRATE.setCreativeTab(null);
         }
 
 
         public static void init() {
+        }
+
+        private static <T extends Block> @NonNull NonNullFunction<BlockBuilder<T, CreateRegistrate>, BlockBuilder<T, CreateRegistrate>> handAuthoredBlockstate() {
+                return b -> b.blockstate((ctx, prov) -> {
+                });
         }
 
         private static <T extends Block> @NonNull NonNullFunction<BlockBuilder<T, CreateRegistrate>, BlockBuilder<T, CreateRegistrate>> existingDirectionalModel(

@@ -11,7 +11,9 @@ public final class SputnikCustomThemeEditor {
 
     private static boolean open = false;
     private static long lastSavedNotificationTime = 0;
+    private static long lastSaveFailedTime = 0;
     private static final ImBoolean pOpen = new ImBoolean(false);
+    private static final ImBoolean autoSaveScratch = new ImBoolean(true);
 
     private SputnikCustomThemeEditor() {
     }
@@ -33,58 +35,63 @@ public final class SputnikCustomThemeEditor {
         if (!open) return;
 
         pOpen.set(open);
-        ImGui.setNextWindowSize(500.0f, 540.0f, ImGuiCond.FirstUseEver);
-        ImGui.setNextWindowPos(ImGui.getIO().getDisplaySizeX() - 520.0f, 40.0f, ImGuiCond.FirstUseEver);
+        float dispW = ImGui.getIO().getDisplaySizeX();
+        float dispH = ImGui.getIO().getDisplaySizeY();
+        float winW = Math.min(500.0f, Math.max(260.0f, dispW - 20.0f));
+        float winH = Math.min(540.0f, Math.max(240.0f, dispH - 60.0f));
+        ImGui.setNextWindowSize(winW, winH, ImGuiCond.FirstUseEver);
+        ImGui.setNextWindowPos(Math.max(10.0f, dispW - winW - 20.0f), 40.0f, ImGuiCond.FirstUseEver);
 
         int flags = ImGuiWindowFlags.NoCollapse;
-        if (!ImGui.begin("Custom Design Studio##SputnikThemeStudio", pOpen, flags)) {
-            ImGui.end();
+        try {
+            if (!ImGui.begin("Custom Design Studio##SputnikThemeStudio", pOpen, flags)) {
+                open = pOpen.get();
+                return;
+            }
             open = pOpen.get();
-            return;
+
+            SputnikCustomTheme theme = SputnikCustomTheme.get();
+
+            renderTopBar(theme);
+
+            ImGui.separator();
+
+            if (ImGui.beginTabBar("ThemeEditorTabs")) {
+
+                if (ImGui.beginTabItem("Quick Setup")) {
+                    renderQuickSetupTab(theme);
+                    ImGui.endTabItem();
+                }
+
+                if (ImGui.beginTabItem("Animations & Chroma")) {
+                    renderAnimationsTab(theme);
+                    ImGui.endTabItem();
+                }
+
+                if (ImGui.beginTabItem("Roundings & Borders")) {
+                    renderGeometryTab(theme);
+                    ImGui.endTabItem();
+                }
+
+                if (ImGui.beginTabItem("Canvas & Nodes")) {
+                    renderCanvasAndNodesTab(theme);
+                    ImGui.endTabItem();
+                }
+
+                if (ImGui.beginTabItem("Wires & Widgets")) {
+                    renderWiresAndWidgetsTab(theme);
+                    ImGui.endTabItem();
+                }
+
+                ImGui.endTabBar();
+            }
+
+            ImGui.spacing();
+            ImGui.separator();
+            ImGui.textDisabled("Config location: " + SputnikCustomTheme.getConfigFilePath());
+        } finally {
+            ImGui.end();
         }
-        open = pOpen.get();
-
-        SputnikCustomTheme theme = SputnikCustomTheme.get();
-
-        renderTopBar(theme);
-
-        ImGui.separator();
-
-        if (ImGui.beginTabBar("ThemeEditorTabs")) {
-
-            if (ImGui.beginTabItem("Quick Setup")) {
-                renderQuickSetupTab(theme);
-                ImGui.endTabItem();
-            }
-
-            if (ImGui.beginTabItem("Animations & Chroma")) {
-                renderAnimationsTab(theme);
-                ImGui.endTabItem();
-            }
-
-            if (ImGui.beginTabItem("Roundings & Borders")) {
-                renderGeometryTab(theme);
-                ImGui.endTabItem();
-            }
-
-            if (ImGui.beginTabItem("Canvas & Nodes")) {
-                renderCanvasAndNodesTab(theme);
-                ImGui.endTabItem();
-            }
-
-            if (ImGui.beginTabItem("Wires & Widgets")) {
-                renderWiresAndWidgetsTab(theme);
-                ImGui.endTabItem();
-            }
-
-            ImGui.endTabBar();
-        }
-
-        ImGui.spacing();
-        ImGui.separator();
-        ImGui.textDisabled("Config location: " + SputnikCustomTheme.getConfigFilePath());
-
-        ImGui.end();
     }
 
     private static void renderTopBar(SputnikCustomTheme theme) {
@@ -104,24 +111,37 @@ public final class SputnikCustomThemeEditor {
 
         ImGui.sameLine();
         if (ImGui.button("Save Now")) {
-            theme.saveToFile();
-            lastSavedNotificationTime = System.currentTimeMillis();
+            if (theme.saveToFileSync()) {
+                lastSavedNotificationTime = System.currentTimeMillis();
+                lastSaveFailedTime = 0;
+            } else {
+                lastSaveFailedTime = System.currentTimeMillis();
+            }
         }
 
         ImGui.sameLine();
         if (ImGui.button("Reset Defaults")) {
             theme.resetToDefaults();
-            lastSavedNotificationTime = System.currentTimeMillis();
+            if (theme.saveToFileSync()) {
+                lastSavedNotificationTime = System.currentTimeMillis();
+                lastSaveFailedTime = 0;
+            } else {
+                lastSaveFailedTime = System.currentTimeMillis();
+            }
         }
 
         ImGui.sameLine();
-        ImBoolean autoSave = new ImBoolean(theme.autoSave);
-        if (ImGui.checkbox("Auto-save", autoSave)) {
-            theme.autoSave = autoSave.get();
+        autoSaveScratch.set(theme.autoSave);
+        if (ImGui.checkbox("Auto-save", autoSaveScratch)) {
+            theme.autoSave = autoSaveScratch.get();
             theme.markDirty();
         }
 
-        if (System.currentTimeMillis() - lastSavedNotificationTime < 2500) {
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - lastSaveFailedTime < 4000) {
+            ImGui.sameLine();
+            ImGui.textColored(1.0f, 0.35f, 0.35f, 1.0f, "[SAVE FAILED]");
+        } else if (nowMs - lastSavedNotificationTime < 2500) {
             ImGui.sameLine();
             ImGui.textColored(0.4f, 1.0f, 0.4f, 1.0f, "[SAVED!]");
         }

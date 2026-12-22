@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "C K",
+    " K ",
+    "K C"
+  ],
+  "key": {
+    "C": {
+      "item": "create:copper_sheet"
+    },
+    "K": {
+      "item": "minecraft:dried_kelp"
+    }
+  },
+  "result": {
+    "id": "rocketnautics:fluid_hose",
+    "count": 1
+  }
+}

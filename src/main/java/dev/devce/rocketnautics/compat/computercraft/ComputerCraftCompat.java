@@ -10,6 +10,7 @@ public class ComputerCraftCompat {
     public static void init() {
         ComputerCraftAPI.registerGenericSource(new ThrusterMethods());
         ComputerCraftAPI.registerGenericSource(new dev.devce.rocketnautics.compat.computercraft.generic.GyrodyneMethods());
+        ComputerCraftAPI.registerGenericSource(new dev.devce.rocketnautics.compat.computercraft.generic.RocketMachineMethods());
     }
 
     public static void registerCapabilities(RegisterCapabilitiesEvent event) {
@@ -28,5 +29,8 @@ public class ComputerCraftCompat {
                 RocketBlockEntities.MFD.get(),
                 (be, side) -> new MFDPeripheral(be)
         );
+        if (net.neoforged.fml.ModList.get().isLoaded("ad_astra")) {
+            AdAstraComputerCraftCompat.registerCapabilities(event);
+        }
     }
 }

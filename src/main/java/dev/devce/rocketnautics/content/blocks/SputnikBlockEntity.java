@@ -23,22 +23,26 @@ import org.jetbrains.annotations.Nullable;
 import net.minecraft.core.Direction;
 
 import java.util.List;
-import java.util.StringJoiner;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInformation {
     public static final int ENERGY_CONSUMPTION_RATE = 0;
     public static final int ENERGY_CAPACITY = 5000;
 
     private int sputnikId = 0;
+    @Nullable
+    private UUID ownerUuid = null;
     private SputnikGraph graph;
     private final Map<String, String> displayBridge = new ConcurrentHashMap<>();
-    private final Map<String, Double> lastWirelessRedstone = new ConcurrentHashMap<>();
-    private final Map<String, Double> lastRadioPackets = new ConcurrentHashMap<>();
-    private final CustomEnergyStorage energyStorage = new CustomEnergyStorage(ENERGY_CAPACITY, 500);
+    private final CustomEnergyStorage energyStorage = new CustomEnergyStorage(ENERGY_CAPACITY, 500, 0, this::setChanged);
     private int syncCooldown = 0;
-    private int lastSyncedEnergy = 0;
+    private int lastSyncedEnergy = -1;
+    private int lastSyncedSputnikId = -1;
+    private long cachedResourceTick = Long.MIN_VALUE;
+    private dev.devce.rocketnautics.content.physics.ShipResourceScanner.Snapshot cachedResourceSnapshot =
+            dev.devce.rocketnautics.content.physics.ShipResourceScanner.Snapshot.EMPTY;
 
     public SputnikBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -52,6 +56,28 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         this.sputnikId = sputnikId;
     }
 
+    @Nullable
+    public UUID getOwnerUuid() {
+        return ownerUuid;
+    }
+
+    public void setOwnerUuid(@Nullable UUID ownerUuid) {
+        this.ownerUuid = ownerUuid;
+    }
+
+    public boolean canPlayerEdit(net.minecraft.world.entity.player.Player player) {
+        if (player == null || player.isSpectator()) return false;
+        if (ownerUuid == null) return true;
+        return ownerUuid.equals(player.getUUID()) || player.hasPermissions(2);
+    }
+
+    public void claimIfUnowned(net.minecraft.world.entity.player.Player player) {
+        if (ownerUuid == null && player != null && !player.isSpectator() && level != null && !level.isClientSide) {
+            ownerUuid = player.getUUID();
+            setChanged();
+        }
+    }
+
     public SputnikGraph getGraph() {
         if (graph == null) {
             if (level != null && !level.isClientSide() && level.getServer() != null && sputnikId > 0) {
@@ -61,8 +87,43 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         return graph != null ? graph : SputnikGraph.createDefault();
     }
 
+    public record DisplayTargetInfo(int nodeId, String label, String bridgeKey) {
+        public boolean isBridge() {
+            return bridgeKey != null && !bridgeKey.isEmpty();
+        }
+        public String stableKey() {
+            return isBridge() ? "bridge:" + bridgeKey : "node:" + nodeId;
+        }
+    }
+
+    private final List<DisplayTargetInfo> syncedDisplayTargets = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     public void setGraph(SputnikGraph graph) {
         this.graph = graph;
+        this.displayBridge.clear();
+        if (level != null && !level.isClientSide()) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
+        }
+    }
+
+    public List<DisplayTargetInfo> getDisplayTargets() {
+        if (level != null && level.isClientSide()) {
+            return syncedDisplayTargets;
+        }
+        List<DisplayTargetInfo> targets = new java.util.ArrayList<>();
+        SputnikGraph g = getGraph();
+        g.getNodes().stream()
+                .filter(n -> {
+                    var handler = dev.devce.rocketnautics.content.sputnik.node.SputnikNodeRegistry.get(n.getTypeId());
+                    return handler != null && "Display".equals(handler.getCategory());
+                })
+                .sorted(java.util.Comparator.comparingInt(dev.devce.rocketnautics.content.sputnik.model.SputnikNode::getId))
+                .forEach(n -> targets.add(new DisplayTargetInfo(n.getId(), "Node #" + n.getId() + ": " + n.getTitle(), "")));
+        displayBridge.keySet().stream()
+                .filter(k -> !k.startsWith("node_"))
+                .sorted()
+                .forEach(k -> targets.add(new DisplayTargetInfo(-1, "Bridge: " + k, k)));
+        return targets;
     }
 
     public IEnergyStorage getEnergyStorage(@Nullable Direction side) {
@@ -77,56 +138,17 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         return displayBridge;
     }
 
-    public Map<String, Double> getLastWirelessRedstone() {
-        return lastWirelessRedstone;
-    }
-
-    public Map<String, Double> getLastRadioPackets() {
-        return lastRadioPackets;
-    }
-
-    public void sendRadioPacket(String channel, double data) {
-        if (channel != null && !channel.isEmpty()) {
-            lastRadioPackets.put(channel, data);
-        }
-    }
-
-    public double getRadioPacket(String channel) {
-        return lastRadioPackets.getOrDefault(channel, 0.0);
-    }
-
-    public void setGlobalThrottle(double val) {
-    }
-
-    public void applyTorque(double pitch, double yaw, double roll) {
-    }
-
-    public void setDrainValveOpen(boolean open) {
-    }
-
-    public double getTotalFuelAmount() {
-        return 0.0;
-    }
-
-    public double getTotalFuelCapacity() {
-        return 0.0;
-    }
-
     public int getEnergyStored() {
         return energyStorage.getEnergyStored();
     }
 
     private SubLevel getSubLevel() {
         if (level == null) return null;
-        Object lvlObj = level;
-        if (lvlObj instanceof SubLevel sl) return sl;
         if (level.isClientSide()) {
             var csl = dev.ryanhcode.sable.Sable.HELPER.getContainingClient(this);
             if (csl != null) return csl;
         }
-        Object obj = dev.ryanhcode.sable.Sable.HELPER.getContaining(level, worldPosition);
-        if (obj instanceof SubLevel sl) return sl;
-        return null;
+        return dev.ryanhcode.sable.Sable.HELPER.getContaining(level, worldPosition);
     }
 
     public static void tick(Level level, BlockPos pos, BlockState state, SputnikBlockEntity blockEntity) {
@@ -139,9 +161,11 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
             blockEntity.tickNodes();
             blockEntity.syncCooldown++;
             boolean energyChanged = Math.abs(blockEntity.energyStorage.getEnergyStored() - blockEntity.lastSyncedEnergy) >= 50;
-            if (blockEntity.syncCooldown >= 10 || energyChanged) {
+            boolean idChanged = blockEntity.sputnikId != blockEntity.lastSyncedSputnikId;
+            if (idChanged || (energyChanged && blockEntity.syncCooldown >= 10)) {
                 blockEntity.syncCooldown = 0;
                 blockEntity.lastSyncedEnergy = blockEntity.energyStorage.getEnergyStored();
+                blockEntity.lastSyncedSputnikId = blockEntity.sputnikId;
                 level.sendBlockUpdated(pos, state, state, 2);
             }
         }
@@ -276,46 +300,42 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         return new Vector3d(0, 0, 0);
     }
 
+    private BlockPos getSampleWorldPos() {
+        if (level == null) return worldPosition;
+        Vector3d global = getGlobalPos();
+        int clampedY = Math.clamp((int) Math.floor(global.y), level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
+        return BlockPos.containing(global.x, clampedY, global.z);
+    }
+
     public int getBiomeColor() {
         if (level == null) return 0;
-        Biome biome = level.getBiome(worldPosition).value();
+        Biome biome = level.getBiome(getSampleWorldPos()).value();
         return biome.getFoliageColor();
     }
 
     public String getBiomeName() {
         if (level == null) return "Unknown";
-        return level.getBiome(worldPosition).getRegisteredName();
+        return level.getBiome(getSampleWorldPos()).getRegisteredName();
     }
 
     public Vector3d getGlobalPos() {
+        Vector3d localCenter = new Vector3d(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5);
         SubLevel subLevel = getSubLevel();
         if (subLevel != null) {
-            return subLevel.logicalPose().position();
+            return subLevel.logicalPose().transformPosition(localCenter, new Vector3d());
         }
-        return new Vector3d(worldPosition.getX() + 0.5, worldPosition.getY() + 0.5, worldPosition.getZ() + 0.5);
+        return localCenter;
+    }
+
+    @Nullable
+    private net.minecraft.core.Holder<Biome> getGlobalBiomeHolder() {
+        if (level == null) return null;
+        return level.getBiome(getSampleWorldPos());
     }
 
     public Biome getGlobalBiome() {
-        if (level == null) return null;
-        var subLevel = dev.ryanhcode.sable.Sable.HELPER.getContaining(level, worldPosition);
-
-        if (subLevel != null && !level.isClientSide) {
-            Vector3d global = getGlobalPos();
-            if (this.level.getServer() != null) {
-                for (var sl : this.level.getServer().getAllLevels()) {
-                    var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(sl);
-                    if (container != null) {
-                        for (var slItem : container.getAllSubLevels()) {
-                            if (slItem.getUniqueId().equals(subLevel.getUniqueId())) {
-                                return sl.getBiome(BlockPos.containing(global.x, 64, global.z)).value();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        return level.getBiome(worldPosition).value();
+        var holder = getGlobalBiomeHolder();
+        return holder != null ? holder.value() : null;
     }
 
     public int getGlobalBiomeColor() {
@@ -324,18 +344,96 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     }
 
     public String getGlobalBiomeName() {
-        Biome b = getGlobalBiome();
-        return b != null ? level.getBiome(worldPosition).getRegisteredName() : getBiomeName();
+        var holder = getGlobalBiomeHolder();
+        return holder != null ? holder.getRegisteredName() : getBiomeName();
     }
 
     public int getLightLevel() {
         if (level == null) return 0;
-        return level.getMaxLocalRawBrightness(worldPosition);
+        return level.getMaxLocalRawBrightness(getSampleWorldPos());
     }
 
     public float getTemperature() {
         if (level == null) return 0f;
-        return level.getBiome(worldPosition).value().getBaseTemperature();
+        BlockPos samplePos = getSampleWorldPos();
+        float planetTemp = dev.devce.rocketnautics.compat.transit.TransitCompat.getTemperatureCelsius(level, samplePos);
+        if (Float.isFinite(planetTemp)) {
+            return planetTemp;
+        }
+        return level.getBiome(samplePos).value().getBaseTemperature() * 25.0f;
+    }
+
+    private dev.devce.rocketnautics.content.physics.ShipResourceScanner.Snapshot getShipResourceSnapshot() {
+        if (level == null) {
+            return dev.devce.rocketnautics.content.physics.ShipResourceScanner.Snapshot.EMPTY;
+        }
+        long now = level.getGameTime();
+        if (cachedResourceTick == now) {
+            return cachedResourceSnapshot;
+        }
+        cachedResourceTick = now;
+        SubLevel subLevel = getSubLevel();
+        if (subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel ssl) {
+            cachedResourceSnapshot = dev.devce.rocketnautics.content.physics.ShipResourceScanner.scan(ssl);
+        } else {
+            cachedResourceSnapshot = dev.devce.rocketnautics.content.physics.ShipResourceScanner.Snapshot.EMPTY;
+        }
+        return cachedResourceSnapshot;
+    }
+
+    public double getShipFuelPercent() {
+        return getShipResourceSnapshot().fuelPercent();
+    }
+
+    public double getShipEnergyPercent() {
+        SubLevel subLevel = getSubLevel();
+        if (subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel) {
+            return getShipResourceSnapshot().energyPercent();
+        }
+        int max = energyStorage.getMaxEnergyStored();
+        return max > 0 ? (double) energyStorage.getEnergyStored() / max : 0.0;
+    }
+
+    public double getShipMaxTankPressure() {
+        return getShipResourceSnapshot().maxPressure();
+    }
+
+    public int getTransitTier() {
+        SubLevel subLevel = getSubLevel();
+        if (subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel ssl) {
+            int[] state = dev.devce.rocketnautics.compat.transit.TransitCompat.getShipTransitMfdState(ssl);
+            return state != null && state.length > 0 ? state[0] : 0;
+        }
+        return 0;
+    }
+
+    public double getTransitProgress() {
+        if (level == null || level.isClientSide) return 0.0;
+        SubLevel subLevel = getSubLevel();
+        if (subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel ssl) {
+            var info = dev.devce.rocketnautics.compat.transit.TransitCompat.getShipTelemetry(ssl);
+            return info.get("progress") instanceof Number n ? n.doubleValue() : 0.0;
+        }
+        return 0.0;
+    }
+
+    public boolean isTransitReady() {
+        SubLevel subLevel = getSubLevel();
+        if (subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel ssl) {
+            int[] state = dev.devce.rocketnautics.compat.transit.TransitCompat.getShipTransitMfdState(ssl);
+            return state != null && state.length > 1 && state[1] != 0;
+        }
+        return false;
+    }
+
+    public boolean isCabinSealed() {
+        if (level == null || level.isClientSide) return false;
+        SubLevel subLevel = getSubLevel();
+        if (subLevel instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel ssl) {
+            var ls = dev.devce.rocketnautics.compat.transit.TransitCompat.getLifeSupportTelemetry(ssl, worldPosition);
+            return Boolean.TRUE.equals(ls.get("sealed"));
+        }
+        return false;
     }
 
     public String getDimensionId() {
@@ -353,7 +451,7 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     }
 
     public boolean isInDeepSpace() {
-        return false;
+        return dev.devce.rocketnautics.compat.transit.TransitCompat.isSpace(level);
     }
 
     public double getOrbitalSemiMajorAxis() {
@@ -377,7 +475,7 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     }
 
     public double getGravityAcceleration() {
-        return 0;
+        return dev.devce.rocketnautics.compat.transit.TransitCompat.getGravityAcceleration(level, getSampleWorldPos());
     }
 
     public String getParentBodyName() {
@@ -397,11 +495,11 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     }
 
     public boolean hasAtmosphere() {
-        return level != null && level.dimension() == Level.OVERWORLD;
+        return dev.devce.rocketnautics.compat.transit.TransitCompat.hasAtmosphere(level);
     }
 
     public boolean isAtmosphereBreathable() {
-        return level != null && level.dimension() == Level.OVERWORLD;
+        return dev.devce.rocketnautics.compat.transit.TransitCompat.hasBreathableOxygen(level);
     }
 
     public String getAtmosphereFlags() {
@@ -416,6 +514,18 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = super.getUpdateTag(registries);
         saveAdditional(tag, registries);
+        tag.remove("OwnerUuid");
+        net.minecraft.nbt.ListTag targetList = new net.minecraft.nbt.ListTag();
+        for (DisplayTargetInfo info : getDisplayTargets()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("Id", info.nodeId());
+            entry.putString("Label", info.label());
+            if (info.isBridge()) {
+                entry.putString("Bridge", info.bridgeKey());
+            }
+            targetList.add(entry);
+        }
+        tag.put("DisplayTargets", targetList);
         return tag;
     }
 
@@ -437,45 +547,37 @@ public class SputnikBlockEntity extends BlockEntity implements IHaveGoggleInform
         super.saveAdditional(tag, registries);
         tag.putInt("SputnikId", sputnikId);
         tag.putInt("Energy", energyStorage.getEnergyStored());
-
-        CompoundTag redstoneTag = new CompoundTag();
-        for (var entry : lastWirelessRedstone.entrySet()) {
-            redstoneTag.putDouble(entry.getKey(), entry.getValue());
+        if (ownerUuid != null) {
+            tag.putUUID("OwnerUuid", ownerUuid);
         }
-        tag.put("WirelessRedstoneCache", redstoneTag);
-
-        CompoundTag radioTag = new CompoundTag();
-        for (var entry : lastRadioPackets.entrySet()) {
-            radioTag.putDouble(entry.getKey(), entry.getValue());
-        }
-        tag.put("RadioPacketsCache", radioTag);
     }
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         if (tag.contains("SputnikId")) {
-            this.sputnikId = tag.getInt("SputnikId");
-            this.graph = null;
+            int loadedId = tag.getInt("SputnikId");
+            if (loadedId != this.sputnikId) {
+                this.sputnikId = loadedId;
+                this.graph = null;
+            }
         }
         if (tag.contains("Energy")) {
             energyStorage.setEnergy(tag.getInt("Energy"));
         }
-
-        lastWirelessRedstone.clear();
-        if (tag.contains("WirelessRedstoneCache")) {
-            CompoundTag redstoneTag = tag.getCompound("WirelessRedstoneCache");
-            for (String key : redstoneTag.getAllKeys()) {
-                lastWirelessRedstone.put(key, redstoneTag.getDouble(key));
+        ownerUuid = tag.hasUUID("OwnerUuid") ? tag.getUUID("OwnerUuid") : null;
+        if (tag.contains("DisplayTargets", net.minecraft.nbt.Tag.TAG_LIST)) {
+            net.minecraft.nbt.ListTag list = tag.getList("DisplayTargets", net.minecraft.nbt.Tag.TAG_COMPOUND);
+            List<DisplayTargetInfo> parsed = new java.util.ArrayList<>(list.size());
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag entry = list.getCompound(i);
+                parsed.add(new DisplayTargetInfo(
+                        entry.getInt("Id"),
+                        entry.getString("Label"),
+                        entry.getString("Bridge")));
             }
-        }
-
-        lastRadioPackets.clear();
-        if (tag.contains("RadioPacketsCache")) {
-            CompoundTag radioTag = tag.getCompound("RadioPacketsCache");
-            for (String key : radioTag.getAllKeys()) {
-                lastRadioPackets.put(key, radioTag.getDouble(key));
-            }
+            syncedDisplayTargets.clear();
+            syncedDisplayTargets.addAll(parsed);
         }
     }
 

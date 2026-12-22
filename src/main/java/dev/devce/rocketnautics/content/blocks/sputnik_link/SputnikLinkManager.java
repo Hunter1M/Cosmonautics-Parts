@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class SputnikLinkManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(SputnikLinkManager.class);
     private static final Object LOCK = new Object();
+    private static int highestAllocatedId = 0;
 
     // Active block entities on the server
     private static final Map<Integer, SputnikLinkBlockEntity> ACTIVE_LINKS = new ConcurrentHashMap<>();
@@ -60,14 +62,35 @@ public final class SputnikLinkManager {
             if (Files.exists(counterFile)) {
                 try {
                     String str = Files.readString(counterFile, StandardCharsets.UTF_8).trim();
-                    currentId = Integer.parseInt(str);
+                    int parsed = Integer.parseInt(str);
+                    if (parsed > 0) currentId = parsed;
                 } catch (Exception ignored) {}
             }
 
+            // Ensure allocated ID never collides with currently active links or prior in-memory allocations
+            if (currentId <= highestAllocatedId) {
+                currentId = highestAllocatedId + 1;
+            }
+            for (int activeId : ACTIVE_LINKS.keySet()) {
+                if (currentId <= activeId) {
+                    currentId = activeId + 1;
+                }
+            }
+
             int allocated = currentId;
+            highestAllocatedId = Math.max(highestAllocatedId, allocated);
+            Path tmp = dir.resolve("link_id_counter.dat.tmp");
             try {
-                Files.writeString(counterFile, String.valueOf(currentId + 1), StandardCharsets.UTF_8);
+                Files.writeString(tmp, String.valueOf(currentId + 1), StandardCharsets.UTF_8);
+                try {
+                    Files.move(tmp, counterFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException moveEx) {
+                    Files.move(tmp, counterFile, StandardCopyOption.REPLACE_EXISTING);
+                }
             } catch (IOException e) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {}
                 LOGGER.error("[SputnikLinkManager] Failed to update link id counter", e);
             }
             return allocated;
@@ -82,9 +105,20 @@ public final class SputnikLinkManager {
 
     public static void unregisterLink(SputnikLinkBlockEntity be) {
         if (be == null || be.getLinkId() <= 0) return;
+        if (ACTIVE_LINKS.remove(be.getLinkId(), be)) {
+            TRANSMITTED_DATA.remove(be.getLinkId());
+            RECEIVED_SIGNALS.remove(be.getLinkId());
+            LINK_MODES.remove(be.getLinkId());
+        }
+    }
+
+    /**
+     * Called when a link block's chunk unloads (without being broken).
+     * Detaches the BlockEntity reference while preserving cached mode and signal metadata.
+     */
+    public static void onChunkUnloaded(SputnikLinkBlockEntity be) {
+        if (be == null || be.getLinkId() <= 0) return;
         ACTIVE_LINKS.remove(be.getLinkId(), be);
-        RECEIVED_SIGNALS.remove(be.getLinkId());
-        LINK_MODES.remove(be.getLinkId());
     }
 
     public static SputnikLinkBlockEntity getLink(int linkId) {
@@ -95,6 +129,9 @@ public final class SputnikLinkManager {
      * Called by Sputnik graph to send an analog/digital signal to a Sputnik Link in receiver mode.
      */
     public static void setTransmittedSignal(int sputnikId, int linkId, int strength, long gameTime) {
+        if (linkId <= 0) return;
+        // Reject writes targeting a link explicitly registered in transmitter mode (H-18)
+        if (Boolean.FALSE.equals(LINK_MODES.get(linkId))) return;
         int clamped = Math.max(0, Math.min(15, strength));
         if (clamped <= 0) {
             TRANSMITTED_DATA.remove(linkId);
@@ -108,8 +145,14 @@ public final class SputnikLinkManager {
         }
     }
 
-    public static void setTransmittedSignal(int linkId, int strength) {
-        setTransmittedSignal(0, linkId, strength, 0L);
+    public static void clear() {
+        synchronized (LOCK) {
+            highestAllocatedId = 0;
+        }
+        ACTIVE_LINKS.clear();
+        TRANSMITTED_DATA.clear();
+        RECEIVED_SIGNALS.clear();
+        LINK_MODES.clear();
     }
 
     public static int getTransmittedSignal(int linkId, long currentGameTime) {
@@ -120,11 +163,6 @@ public final class SputnikLinkManager {
             return 0;
         }
         return data.strength;
-    }
-
-    public static int getTransmittedSignal(int linkId) {
-        TransmittedData data = TRANSMITTED_DATA.get(linkId);
-        return data != null ? data.strength : 0;
     }
 
     /**
@@ -151,22 +189,26 @@ public final class SputnikLinkManager {
      * Called by Sputnik Link in transmitter mode to report redstone signal received from the world.
      */
     public static void setReceivedSignal(int linkId, int strength) {
+        if (linkId <= 0) return;
         int clamped = Math.max(0, Math.min(15, strength));
         RECEIVED_SIGNALS.put(linkId, clamped);
     }
 
     /**
      * Called by Sputnik graph to read redstone signal from a Sputnik Link in transmitter mode.
+     * Returns 0 if the transmitter link is currently unloaded/inactive to avoid stale frozen signals.
      */
     public static int getReceivedSignal(int linkId) {
         SputnikLinkBlockEntity be = ACTIVE_LINKS.get(linkId);
-        if (be != null) {
+        if (be != null && !be.isRemoved()) {
             return be.getReceivedSignal();
         }
-        return RECEIVED_SIGNALS.getOrDefault(linkId, 0);
+        RECEIVED_SIGNALS.remove(linkId);
+        return 0;
     }
 
     public static void updateMode(int linkId, boolean isReceiver) {
+        if (linkId <= 0) return;
         LINK_MODES.put(linkId, isReceiver);
     }
 

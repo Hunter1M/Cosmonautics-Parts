@@ -26,13 +26,11 @@ public class RocketDatagen {
         event.addProvider(new RocketCrushingRecipeGen(output, registries));
         event.addProvider(new RocketItemApplicationRecipeGen(output, registries));
         event.addProvider(new RocketMechanicalCraftingRecipeGen(output, registries));
-        event.addProvider(new RocketMillingRecipeGen(output, registries));
         event.addProvider(new RocketMixingRecipeGen(output, registries));
         event.addProvider(new RocketPressingRecipeGen(output, registries));
         event.addProvider(new RocketStandardRecipeGen(output, registries));
         event.addProvider(new RocketWashingRecipeGen(output, registries));
 
-        RocketNautics.getRegistrate().addDataGenerator(ProviderType.BLOCK_TAGS, RocketBlockTagsProvider::addTags);
         RocketNautics.getRegistrate().addDataGenerator(ProviderType.FLUID_TAGS, RocketFluidTagsProvider::addTags);
         
         RegistrySetBuilder registry = new RegistrySetBuilder();

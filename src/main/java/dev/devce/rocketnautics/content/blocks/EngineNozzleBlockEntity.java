@@ -18,49 +18,59 @@ public class EngineNozzleBlockEntity extends BlockEntity {
     public float smoothedHeat = 0.0f;
 
     private int syncCooldown = 0;
+    private float lastSyncedHeat = 0.0f;
+    private net.minecraft.world.phys.AABB cachedRenderBox = null;
 
     public EngineNozzleBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
     }
 
     public static void tick(Level level, BlockPos pos, BlockState state, EngineNozzleBlockEntity be) {
-        Direction facing = state.getValue(EngineNozzleBlock.FACING);
-        // Mount is 2 blocks behind the nozzle (opposite of exhaust direction)
-        BlockPos mountPos = pos.relative(facing.getOpposite(), 2);
-
-        boolean isThrusting = false;
-        float heatModifier = 1.0f;
-        int nozzleType = state.getValue(EngineNozzleBlock.NOZZLE_TYPE);
-
-        if (level.getBlockEntity(mountPos) instanceof ThrusterMountBlockEntity mount) {
-            isThrusting = mount.isThrusting;
-            heatModifier = mount.getHeatModifier();
-            float maxLimit = 200 * mount.getThrustModifier();
-            float throttle = maxLimit > 0 ? (mount.thrustLimit.getValue() / maxLimit) : 0f;
-            heatModifier *= throttle;
-        }
-
-        if (isThrusting) {
-            be.heat = Math.min(2.5f, be.heat + 0.006f * heatModifier);
-        } else {
-            be.heat = Math.max(0.0f, be.heat - 0.008f);
-        }
-
         if (!level.isClientSide) {
+            Direction facing = state.getValue(EngineNozzleBlock.FACING);
+            BlockPos mountPos = pos.relative(facing.getOpposite(), 2);
+
+            boolean isThrusting = false;
+            float heatModifier = 1.0f;
+            int nozzleType = state.getValue(EngineNozzleBlock.NOZZLE_TYPE);
+
+            if (level.isLoaded(mountPos) && level.getBlockEntity(mountPos) instanceof ThrusterMountBlockEntity mount) {
+                isThrusting = mount.isThrusting;
+                heatModifier = mount.getHeatModifier();
+                float maxLimit = 200 * mount.getThrustModifier();
+                float throttle = maxLimit > 0 ? Math.clamp(mount.thrustLimit.getValue() / maxLimit, 0.0f, 1.0f) : 0f;
+                heatModifier *= throttle;
+            }
+
+            float prevHeat = be.heat;
+            if (isThrusting) {
+                be.heat = Math.min(2.5f, be.heat + 0.006f * heatModifier);
+            } else {
+                be.heat = Math.max(0.0f, be.heat - 0.008f);
+            }
+
+            if (Math.abs(be.heat - prevHeat) > 1e-5f) {
+                be.setChanged();
+            }
+
             // Copper nozzles overheat and explode
             if (nozzleType == 1 && be.heat > 1.0f) {
                 if (level.random.nextFloat() < (be.heat - 1.0f) * 0.05f) {
                     level.destroyBlock(pos, true);
                     level.playSound(null, pos, net.minecraft.sounds.SoundEvents.FIRE_EXTINGUISH,
                             net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
+                    return;
                 }
             }
 
-            // Sync heat to clients every 5 ticks so the renderer has up-to-date data
+            // Sync heat only when changed meaningfully
             be.syncCooldown--;
-            if (be.syncCooldown <= 0) {
+            if (be.syncCooldown <= 0 && Math.abs(be.heat - be.lastSyncedHeat) > 0.005f) {
                 be.syncCooldown = 5;
+                be.lastSyncedHeat = be.heat;
                 level.sendBlockUpdated(pos, state, state, 2);
+            } else if (be.syncCooldown < 0) {
+                be.syncCooldown = 5;
             }
         } else {
             // Smooth the heat value on the client for butter-smooth rendering
@@ -106,9 +116,10 @@ public class EngineNozzleBlockEntity extends BlockEntity {
     }
 
     public net.minecraft.world.phys.AABB getRenderBoundingBox() {
-        // Inflate the bounding box by 10 blocks in all directions to prevent frustum culling
-        // from clipping the long volumetric exhaust plume when the engine block leaves the screen.
-        return new net.minecraft.world.phys.AABB(this.worldPosition).inflate(10.0);
+        if (cachedRenderBox == null) {
+            cachedRenderBox = new net.minecraft.world.phys.AABB(this.worldPosition).inflate(10.0);
+        }
+        return cachedRenderBox;
     }
 
     @Override

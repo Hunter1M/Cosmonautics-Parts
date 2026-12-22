@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "T": {
+      "tag": "c:plates/titanium_alloy"
+    },
+    "F": {
+      "item": "create:fluid_tank"
+    }
+  },
+  "pattern": [
+    "TTT",
+    "TFT",
+    "TTT"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:pressurized_tank"
+  }
+}

@@ -1,6 +1,7 @@
 package dev.devce.rocketnautics.api.capability;
 
 import com.simibubi.create.AllEnchantments;
+import dev.devce.rocketnautics.registry.RocketTags;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentType;
@@ -42,7 +43,7 @@ public class JetpackFluidHandlerItemStack extends FluidHandlerItemStack {
 
     @Override
     public boolean isFluidValid(int tank, FluidStack stack) {
-        return stack.is(Tags.Fluids.LAVA);
+        return !stack.isEmpty() && (stack.is(RocketTags.FluidTags.ROCKET_FUEL.tag) || stack.is(Tags.Fluids.LAVA));
     }
 
     public boolean canFillFluidType(FluidStack fluid) {
@@ -66,7 +67,8 @@ public class JetpackFluidHandlerItemStack extends FluidHandlerItemStack {
             return fillAmount;
         } else {
             if (FluidStack.isSameFluidSameComponents(contained, resource)) {
-                int fillAmount = Math.min(getTankCapacity(0) - contained.getAmount(), resource.getAmount());
+                int space = Math.max(0, getTankCapacity(0) - contained.getAmount());
+                int fillAmount = Math.min(space, resource.getAmount());
 
                 if (doFill.execute() && fillAmount > 0) {
                     contained.grow(fillAmount);
@@ -78,5 +80,15 @@ public class JetpackFluidHandlerItemStack extends FluidHandlerItemStack {
 
             return 0;
         }
+    }
+
+    @Override
+    public FluidStack getFluidInTank(int tank) {
+        FluidStack fluid = super.getFluidInTank(tank);
+        int cap = Math.max(0, getTankCapacity(tank));
+        if (!fluid.isEmpty() && fluid.getAmount() > cap) {
+            return fluid.copyWithAmount(cap);
+        }
+        return fluid;
     }
 }

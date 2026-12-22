@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "rocketnautics:block/rcs_tank_top",
+    "bottom": "rocketnautics:block/rcs_tank_top",
+    "side": "rocketnautics:block/rcs_tank",
+    "particle": "rocketnautics:block/rcs_tank"
+  }
+}

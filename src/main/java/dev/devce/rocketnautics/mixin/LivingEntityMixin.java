@@ -56,13 +56,22 @@ public abstract class LivingEntityMixin extends Entity implements FreeMotionEnti
     private boolean rocketnautics$ambulant;
 
     @Override
-    public float getMovementAcceleration() { return rocketnautics$movementAcceleration; }
+    public float getMovementAcceleration() {
+        if (rocketnautics$movementAcceleration > 0.0f) {
+            return rocketnautics$movementAcceleration;
+        }
+        try {
+            return (float) RocketConfig.SERVER.jetpackThrust.getAsDouble();
+        } catch (IllegalStateException e) {
+            return 0.05f;
+        }
+    }
 
     @Override
     public void setMovementAcceleration(float accel) { rocketnautics$movementAcceleration = accel; }
 
     @Unique
-    private float rocketnautics$movementAcceleration = (float)RocketConfig.SERVER.jetpackThrust.getAsDouble();
+    private float rocketnautics$movementAcceleration = -1.0f;
 
     @Override
     public float getDampenerForce() { return rocketnautics$dampenerForce; }
@@ -85,9 +94,6 @@ public abstract class LivingEntityMixin extends Entity implements FreeMotionEnti
     public LivingEntityMixin(EntityType<?> p_19870_, Level p_19871_) {
         super(p_19870_, p_19871_);
     }
-
-    @Shadow
-    public abstract float getSpeed();
 
     @Inject(method = "travel", at = @At("HEAD"), cancellable = true)
     private void rocketnautics$6DOFMovement(Vec3 motionIn, CallbackInfo ci) {

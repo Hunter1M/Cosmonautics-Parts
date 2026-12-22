@@ -21,7 +21,9 @@ import java.util.Map;
 public class RocketTags {
     public enum FluidTags {
         ROCKET_FUEL,
-        OXIDIZER;
+        OXIDIZER,
+        RCS_PROPELLANT,
+        HYDROGEN_FUEL;
 
         public final TagKey<Fluid> tag;
 

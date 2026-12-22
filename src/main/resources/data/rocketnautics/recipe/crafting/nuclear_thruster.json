@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "T": {
+      "tag": "c:plates/titanium_alloy"
+    },
+    "C": {
+      "tag": "c:plates/copper"
+    },
+    "F": {
+      "item": "create:fluid_tank"
+    },
+    "P": {
+      "item": "create:fluid_pipe"
+    },
+    "N": {
+      "item": "rocketnautics:titanium_nozzle"
+    }
+  },
+  "pattern": [
+    "TPT",
+    "CFC",
+    "TNT"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:nuclear_thruster"
+  }
+}

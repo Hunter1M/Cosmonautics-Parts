@@ -71,6 +71,7 @@ public final class NavigationScreen extends Screen {
    private NavigationInputGate input;
    private int activityTicks;
    private String error = "";
+   private int previousCursorMode = GLFW.GLFW_CURSOR_NORMAL;
 
    public NavigationScreen(NavigationPackets.View session) {
       super(Component.translatable("navigation.rocketnautics.title"));
@@ -101,14 +102,17 @@ public final class NavigationScreen extends Screen {
 
       this.activityTicks = 0;
       NavigationClient.activity(this.session, true);
-      GLFW.glfwSetInputMode(this.minecraft.getWindow().getWindow(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
+      long window = this.minecraft.getWindow().getWindow();
+      this.previousCursorMode = GLFW.glfwGetInputMode(window, GLFW.GLFW_CURSOR);
+      GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
    }
 
    public void removed() {
       this.pendingTarget = null;
       this.waiting = false;
       NavigationClient.activity(this.session, false);
-      GLFW.glfwSetInputMode(this.minecraft.getWindow().getWindow(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
+      int restore = this.previousCursorMode == GLFW.GLFW_CURSOR_DISABLED ? GLFW.GLFW_CURSOR_NORMAL : this.previousCursorMode;
+      GLFW.glfwSetInputMode(this.minecraft.getWindow().getWindow(), GLFW.GLFW_CURSOR, restore);
    }
 
    public boolean isPauseScreen() {
@@ -127,14 +131,16 @@ public final class NavigationScreen extends Screen {
    }
 
    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+      // M-74: Only zoom when scrolling over the main star-map viewport (exclude header/footer bars)
+      if (y < 28.0 || y > this.height - 46.0) {
+         return false;
+      }
       this.fov = Math.clamp(this.fov - vertical * 4.0, 50.0, 100.0);
       return true;
    }
 
    public boolean keyPressed(int key, int scan, int mods) {
       switch (key) {
-         case GLFW.GLFW_KEY_SPACE:
-            return true;
          case GLFW.GLFW_KEY_A:
          case GLFW.GLFW_KEY_LEFT:
             this.yaw = StarMapMath.wrap(this.yaw - 5.0);
@@ -178,7 +184,7 @@ public final class NavigationScreen extends Screen {
          this.toggleOrbit();
          return true;
       } else {
-         return false;
+         return super.mouseClicked(x, y, button);
       }
    }
 
@@ -341,8 +347,11 @@ public final class NavigationScreen extends Screen {
    }
 
    public void failure(String message) {
+      // Ignore stale or unsolicited server failure packets when not actively awaiting a server response
+      if (!this.waiting || this.pendingTarget != null) {
+         return;
+      }
       this.waiting = false;
-      this.pendingTarget = null;
       this.error = message;
       this.playUiSound(RocketSounds.CANNOT_DO_THAT.get(), 0.85F);
    }
@@ -420,7 +429,10 @@ public final class NavigationScreen extends Screen {
          g.drawCenteredString(this.font, Component.translatable(headerKey, this.sourceName), cx, 15, 0xFF6FB89D);
       }
 
-      int footer = Math.max(55, this.height - 74);
+      int footer = Math.max(this.height >= 230 ? 36 : 16, this.height - 74);
+      if (this.height < 200) {
+         footer = Math.max(12, this.height - 46);
+      }
       g.fillGradient(0, footer - 16, this.width, this.height, 0x0002050C, 0xFA02050C);
       String line = focus == null ? "" : NavigationTargets.name(focus.destination(focusOrbital));
       boolean available = focus != null && this.session.targets().contains(focus.destination(focusOrbital));
@@ -430,7 +442,7 @@ public final class NavigationScreen extends Screen {
       }
 
       boolean hasOrbit = focus != null && focus.hasOrbitChoice();
-      if (hasOrbit) {
+      if (hasOrbit && footer + 16 + this.font.lineHeight < this.height - 22) {
          Component mode = Component.translatable(focusOrbital ? "navigation.rocketnautics.mode.orbit" : "navigation.rocketnautics.mode.surface");
          g.drawCenteredString(this.font, Component.translatable("navigation.rocketnautics.toggle_mode", mode), cx, footer + 16, 0xFFB4C4DE);
       }
@@ -438,9 +450,12 @@ public final class NavigationScreen extends Screen {
       if (!this.error.isEmpty()) {
          List<FormattedCharSequence> lines = this.font.split(Component.literal(this.error), Math.max(80, this.width - 30));
          int lineHeight = this.font.lineHeight + 1;
-         int startY = footer - 14 - (lines.size() - 1) * lineHeight;
+         int minTop = this.height >= 230 ? 32 : 8;
+         int startY = Math.max(minTop, footer - 14 - (lines.size() - 1) * lineHeight);
          for (int i = 0; i < lines.size(); i++) {
-            g.drawCenteredString(this.font, lines.get(i), cx, startY + i * lineHeight, 0xFFE89A80);
+            int drawY = startY + i * lineHeight;
+            if (drawY + this.font.lineHeight >= footer) break;
+            g.drawCenteredString(this.font, lines.get(i), cx, drawY, 0xFFE89A80);
          }
       }
 

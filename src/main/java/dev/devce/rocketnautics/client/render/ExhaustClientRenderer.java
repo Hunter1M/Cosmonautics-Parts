@@ -98,13 +98,11 @@ public class ExhaustClientRenderer {
         public final PlumeInfo plume;
         public final Vec3 worldPos;
         public final Vec3 worldExhaustDir;
-        public final double distanceSq;
 
-        public RenderablePlume(PlumeInfo plume, Vec3 worldPos, Vec3 worldExhaustDir, double distanceSq) {
+        public RenderablePlume(PlumeInfo plume, Vec3 worldPos, Vec3 worldExhaustDir) {
             this.plume = plume;
             this.worldPos = worldPos;
             this.worldExhaustDir = worldExhaustDir;
-            this.distanceSq = distanceSq;
         }
     }
 
@@ -140,11 +138,7 @@ public class ExhaustClientRenderer {
         PlumeKey key = new PlumeKey(level, pos);
         PlumeInfo existing = ACTIVE_PLUMES.get(key);
         if (existing != null) {
-            if (existing.isRCS) {
-                existing.targetThrottle = 0.0f;
-            } else {
-                ACTIVE_PLUMES.remove(key);
-            }
+            existing.targetThrottle = 0.0f;
         }
     }
 
@@ -171,8 +165,12 @@ public class ExhaustClientRenderer {
             Map.Entry<PlumeKey, PlumeInfo> entry = iterator.next();
             PlumeInfo plume = entry.getValue();
 
+            if (plume.level != mc.level || !plume.level.isLoaded(plume.pos)) {
+                iterator.remove();
+                continue;
+            }
             BlockEntity be = plume.level.getBlockEntity(plume.pos);
-            if (be == null) {
+            if (be == null || be.isRemoved()) {
                 iterator.remove();
                 continue;
             }
@@ -180,19 +178,17 @@ public class ExhaustClientRenderer {
             float dt = Math.min((currentTime - plume.lastUpdateTime) / 1000.0f, 0.1f);
             plume.lastUpdateTime = currentTime;
 
-            if (plume.isRCS) {
-                if (plume.currentThrottle < plume.targetThrottle) {
-                    plume.currentThrottle = Math.min(plume.targetThrottle, plume.currentThrottle + dt * 8.5f);
-                } else if (plume.currentThrottle > plume.targetThrottle) {
-                    plume.currentThrottle = Math.max(0.0f, plume.currentThrottle - dt * 4.5f);
-                }
+            float rampUp = plume.isRCS ? 8.5f : 12.0f;
+            float rampDown = plume.isRCS ? 4.5f : 6.0f;
+            if (plume.currentThrottle < plume.targetThrottle) {
+                plume.currentThrottle = Math.min(plume.targetThrottle, plume.currentThrottle + dt * rampUp);
+            } else if (plume.currentThrottle > plume.targetThrottle) {
+                plume.currentThrottle = Math.max(0.0f, plume.currentThrottle - dt * rampDown);
+            }
 
-                if (plume.targetThrottle <= 0.001f && plume.currentThrottle <= 0.001f) {
-                    iterator.remove();
-                    continue;
-                }
-            } else {
-                plume.currentThrottle = plume.targetThrottle;
+            if (plume.targetThrottle <= 0.001f && plume.currentThrottle <= 0.001f) {
+                iterator.remove();
+                continue;
             }
         }
 
@@ -256,7 +252,7 @@ public class ExhaustClientRenderer {
                 worldExhaustDir = plume.exhaustDir;
             }
 
-            rawList.add(new RenderablePlume(plume, worldPos, worldExhaustDir, 0));
+            rawList.add(new RenderablePlume(plume, worldPos, worldExhaustDir));
         }
 
         // 2. Cluster nearby plumes together
@@ -341,12 +337,10 @@ public class ExhaustClientRenderer {
             }
 
             ms.popPose();
+            // Flush per cluster so per-plume shader uniforms do not overwrite earlier plumes
+            mc.renderBuffers().bufferSource().endBatch(ExhaustRenderer.getExhaustRenderType());
+            mc.renderBuffers().bufferSource().endBatch(ExhaustRenderer.getRcsRenderType());
         }
-
-        // Explicitly flush buffers to force rendering immediately and override particle
-        // depth ordering
-        mc.renderBuffers().bufferSource().endBatch(ExhaustRenderer.getExhaustRenderType());
-        mc.renderBuffers().bufferSource().endBatch(ExhaustRenderer.getRcsRenderType());
     }
 
     public static Quaternionf getPlumeRotation(Vec3 exhaustDir) {
@@ -383,10 +377,12 @@ public class ExhaustClientRenderer {
             return new Vector3f(0.18f, 0.95f, 1.0f); // Electric Cyan
         } else if (be instanceof dev.devce.rocketnautics.content.blocks.CreativeThrusterBlockEntity) {
             return new Vector3f(0.9f, 0.1f, 0.9f); // Vibrant Purple/Magenta
+        } else if (be instanceof dev.devce.rocketnautics.content.blocks.nuclear.NuclearThrusterBlockEntity) {
+            return new Vector3f(0.45f, 0.85f, 1.0f); // Hydrogen Blue-White
         } else if (be instanceof dev.devce.rocketnautics.content.blocks.RocketThrusterBlockEntity) {
-            return new Vector3f(1.0f, 1.0f, 1.0f); // Original (No multiplier tint)
+            return new Vector3f(1.0f, 0.5f, 0.1f); // Classic Kerosene/Rocket Orange
         } else {
-            return new Vector3f(1.0f, 1.0f, 1.0f); // Default to original
+            return new Vector3f(1.0f, 0.5f, 0.1f); // Default warm rocket orange
         }
     }
 

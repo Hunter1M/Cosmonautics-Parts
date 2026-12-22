@@ -41,6 +41,8 @@ public class RocketSettingsScreen extends Screen {
                     }
                 }
             }
+            targetX = Math.clamp(targetX, 4, Math.max(4, screen.width - 24));
+            targetY = Math.clamp(targetY, 4, Math.max(4, screen.height - 24));
             event.addListener(new QuickConfigButton(targetX, targetY, screen));
         } else if (screen instanceof OptionsScreen) {
             int targetX = screen.width / 2 + 158;
@@ -55,11 +57,15 @@ public class RocketSettingsScreen extends Screen {
                     }
                 }
             }
+            targetX = Math.clamp(targetX, 4, Math.max(4, screen.width - 24));
+            targetY = Math.clamp(targetY, 4, Math.max(4, screen.height - 24));
             event.addListener(new QuickConfigButton(targetX, targetY, screen));
         }
     }
 
     public static class QuickConfigButton extends Button {
+        private net.minecraft.world.item.ItemStack iconStack;
+
         public QuickConfigButton(int x, int y, Screen parent) {
             super(x, y, 20, 20, Component.empty(),
                 b -> Minecraft.getInstance().setScreen(new RocketSettingsScreen(parent)),
@@ -78,10 +84,12 @@ public class RocketSettingsScreen extends Screen {
             graphics.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, bg);
             graphics.renderOutline(this.getX(), this.getY(), this.width, this.height, border);
 
-            net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(
-                dev.devce.rocketnautics.registry.RocketBlocks.ROCKET_THRUSTER.asItem()
-            );
-            graphics.renderFakeItem(stack, this.getX() + 2, this.getY() + 2);
+            if (iconStack == null) {
+                iconStack = new net.minecraft.world.item.ItemStack(
+                    dev.devce.rocketnautics.registry.RocketBlocks.ROCKET_THRUSTER.asItem()
+                );
+            }
+            graphics.renderFakeItem(iconStack, this.getX() + 2, this.getY() + 2);
         }
     }
 
@@ -123,14 +131,14 @@ public class RocketSettingsScreen extends Screen {
     protected void init() {
         this.clearWidgets();
 
-        int sidebarWidth = 135;
+        int sidebarWidth = Math.min(135, Math.max(96, this.width / 3));
 
         // Add Sidebar Tab Buttons
         int tabY = 48;
         int tabHeight = 28;
         for (Tab tab : Tab.values()) {
             boolean isSelected = (tab == activeTab);
-            this.addRenderableWidget(new SidebarButton(10, tabY, sidebarWidth - 20, tabHeight, tab, isSelected, b -> {
+            this.addRenderableWidget(new SidebarButton(8, tabY, sidebarWidth - 16, tabHeight, tab, isSelected, b -> {
                 if (activeTab != tab) {
                     activeTab = tab;
                     this.init(this.minecraft, this.width, this.height);
@@ -140,9 +148,9 @@ public class RocketSettingsScreen extends Screen {
         }
 
         // Content Area Layout
-        int contentX = sidebarWidth + 24;
-        int contentY = 50;
-        int contentWidth = Math.min(this.width - contentX - 24, 460);
+        int contentX = sidebarWidth + 16;
+        int contentY = 46;
+        int contentWidth = Math.max(120, Math.min(this.width - contentX - 16, 460));
 
         switch (activeTab) {
             case VISUALS -> initVisualsTab(contentX, contentY, contentWidth);
@@ -152,12 +160,17 @@ public class RocketSettingsScreen extends Screen {
 
         // Bottom Action Buttons
         int bottomY = this.height - 34;
-        this.addRenderableWidget(new ModernButton(this.width - 110, bottomY, 90, 24,
+        int doneX = Math.clamp(this.width - 110, sidebarWidth + 104, Math.max(sidebarWidth + 104, this.width - 96));
+        int resetX = Math.max(sidebarWidth + 8, doneX - 100);
+        this.addRenderableWidget(new ModernButton(doneX, bottomY, 90, 24,
             Component.literal("Done"),
-            b -> this.minecraft.setScreen(this.lastScreen),
+            b -> {
+                saveAllConfigs();
+                this.minecraft.setScreen(this.lastScreen);
+            },
             ACCENT_BLUE));
 
-        this.addRenderableWidget(new ModernButton(this.width - 210, bottomY, 90, 24,
+        this.addRenderableWidget(new ModernButton(resetX, bottomY, 90, 24,
             Component.literal("Reset Tab"),
             b -> {
                 resetTabDefaults();
@@ -167,9 +180,12 @@ public class RocketSettingsScreen extends Screen {
 
         this.addRenderableWidget(new ModernButton(10, bottomY, 115, 24,
             Component.literal("Create Menu"),
-            b -> net.createmod.catnip.gui.ScreenOpener.open(
-                new net.createmod.catnip.config.ui.BaseConfigScreen(this, RocketNautics.MODID)
-            ),
+            b -> {
+                saveAllConfigs();
+                net.createmod.catnip.gui.ScreenOpener.open(
+                    new net.createmod.catnip.config.ui.BaseConfigScreen(this, RocketNautics.MODID)
+                );
+            },
             0xFF818CF8));
     }
 
@@ -180,20 +196,14 @@ public class RocketSettingsScreen extends Screen {
             "Engine Plume Merging",
             "Clusters adjacent rocket thruster exhaust plumes into unified realistic fiery streams.",
             RocketConfig.CLIENT.enablePlumeMerging.get(),
-            val -> {
-                RocketConfig.CLIENT.enablePlumeMerging.set(val);
-                RocketConfig.CLIENT.enablePlumeMerging.save();
-            }
+            val -> RocketConfig.CLIENT.enablePlumeMerging.set(val)
         );
 
         list.addToggle(
             "Debug Flight Overlay",
             "Displays altitude, velocity, and ship telemetry HUD on screen.",
             RocketConfig.CLIENT.showDebugOverlay.get(),
-            val -> {
-                RocketConfig.CLIENT.showDebugOverlay.set(val);
-                RocketConfig.CLIENT.showDebugOverlay.save();
-            }
+            val -> RocketConfig.CLIENT.showDebugOverlay.set(val)
         );
     }
 
@@ -204,22 +214,16 @@ public class RocketSettingsScreen extends Screen {
             "Camera Shake Intensity",
             "Controls the strength of camera vibration near active rocket thrusters and atmospheric re-entry.",
             RocketConfig.CLIENT.shakeIntensity.get(),
-            0.0, 2.0, 0.05, "",
-            val -> {
-                RocketConfig.CLIENT.shakeIntensity.set(val);
-                RocketConfig.CLIENT.shakeIntensity.save();
-            }
+            0.0, 5.0, 0.05, "",
+            val -> RocketConfig.CLIENT.shakeIntensity.set(val)
         );
 
         list.addSlider(
             "Camera Shake Radius",
             "Distance in blocks from engines where vibration is felt.",
             RocketConfig.CLIENT.shakeRadius.get(),
-            4.0, 32.0, 1.0, "m",
-            val -> {
-                RocketConfig.CLIENT.shakeRadius.set(val);
-                RocketConfig.CLIENT.shakeRadius.save();
-            }
+            1.0, 64.0, 1.0, "m",
+            val -> RocketConfig.CLIENT.shakeRadius.set(val)
         );
     }
 
@@ -236,22 +240,16 @@ public class RocketSettingsScreen extends Screen {
             "Max Engine Fuel Flow",
             "Maximum fuel consumption per engine in mB/tick.",
             RocketConfig.SERVER.maxFuelConsumption.get().doubleValue(),
-            10, 200, 5.0, " mB/t",
-            val -> {
-                RocketConfig.SERVER.maxFuelConsumption.set(val.intValue());
-                RocketConfig.SERVER.maxFuelConsumption.save();
-            }
+            1, 1000, 5.0, " mB/t",
+            val -> RocketConfig.SERVER.maxFuelConsumption.set(val.intValue())
         );
 
         list.addSlider(
             "Ignition Fuel Flow",
             "Flow threshold for full rocket engine ignition in mB/tick.",
             RocketConfig.SERVER.ignitionFlow.get().doubleValue(),
-            1, 20, 1.0, " mB/t",
-            val -> {
-                RocketConfig.SERVER.ignitionFlow.set(val.intValue());
-                RocketConfig.SERVER.ignitionFlow.save();
-            }
+            1, 100, 1.0, " mB/t",
+            val -> RocketConfig.SERVER.ignitionFlow.set(val.intValue())
         );
 
         list.addSlider(
@@ -259,10 +257,7 @@ public class RocketSettingsScreen extends Screen {
             "Base propulsion power of the survival jetpack.",
             RocketConfig.SERVER.jetpackThrust.get(),
             0.05, 0.5, 0.01, "",
-            val -> {
-                RocketConfig.SERVER.jetpackThrust.set(val);
-                RocketConfig.SERVER.jetpackThrust.save();
-            }
+            val -> RocketConfig.SERVER.jetpackThrust.set(val)
         );
 
         list.addSlider(
@@ -270,47 +265,37 @@ public class RocketSettingsScreen extends Screen {
             "Fraction of main jetpack thrust applied by inertia dampeners.",
             RocketConfig.SERVER.legThrusterThrustFactor.get(),
             0.0, 1.0, 0.05, "",
-            val -> {
-                RocketConfig.SERVER.legThrusterThrustFactor.set(val);
-                RocketConfig.SERVER.legThrusterThrustFactor.save();
-            }
+            val -> RocketConfig.SERVER.legThrusterThrustFactor.set(val)
         );
 
         list.addSlider(
             "Fuel Mass Multiplier",
             "Multiplier applied to ship fluid fuel mass (1.0 = normal, 0.0 = completely weightless fuel).",
             RocketConfig.SERVER.massMultiplier.get(),
-            0.0, 5.0, 0.1, "x",
-            val -> {
-                RocketConfig.SERVER.massMultiplier.set(val);
-                RocketConfig.SERVER.massMultiplier.save();
-            }
+            0.0, 100.0, 0.5, "x",
+            val -> RocketConfig.SERVER.massMultiplier.set(val)
         );
 
         list.addToggle(
             "Fuel Mass Enabled",
             "Enable dynamic fluid fuel mass affecting ship inertia and center of mass.",
             RocketConfig.SERVER.fuelMassEnabled.get(),
-            val -> {
-                RocketConfig.SERVER.fuelMassEnabled.set(val);
-                RocketConfig.SERVER.fuelMassEnabled.save();
-            }
+            val -> RocketConfig.SERVER.fuelMassEnabled.set(val)
         );
 
         list.addToggle(
             "Engine Debug Logs",
             "Outputs detailed engine performance and thrust data to game logs.",
             RocketConfig.SERVER.enableEngineDebugLogging.get(),
-            val -> {
-                RocketConfig.SERVER.enableEngineDebugLogging.set(val);
-                RocketConfig.SERVER.enableEngineDebugLogging.save();
-            }
+            val -> RocketConfig.SERVER.enableEngineDebugLogging.set(val)
         );
     }
 
-    private void saveClientConfigs() {
-        RocketConfig.CLIENT.enablePlumeMerging.save();
-        RocketConfig.CLIENT.showDebugOverlay.save();
+    private void saveAllConfigs() {
+        RocketConfig.CLIENT_SPEC.save();
+        if (this.minecraft != null && this.minecraft.getSingleplayerServer() != null) {
+            RocketConfig.SERVER_SPEC.save();
+        }
     }
 
     private void resetTabDefaults() {
@@ -318,13 +303,10 @@ public class RocketSettingsScreen extends Screen {
             case VISUALS -> {
                 RocketConfig.CLIENT.enablePlumeMerging.set(true);
                 RocketConfig.CLIENT.showDebugOverlay.set(false);
-                saveClientConfigs();
             }
             case CAMERA -> {
                 RocketConfig.CLIENT.shakeIntensity.set(0.5);
                 RocketConfig.CLIENT.shakeRadius.set(8.0);
-                RocketConfig.CLIENT.shakeIntensity.save();
-                RocketConfig.CLIENT.shakeRadius.save();
             }
             case PHYSICS -> {
                 if (this.minecraft.getSingleplayerServer() != null) {
@@ -332,15 +314,13 @@ public class RocketSettingsScreen extends Screen {
                     RocketConfig.SERVER.ignitionFlow.set(5);
                     RocketConfig.SERVER.jetpackThrust.set(0.1);
                     RocketConfig.SERVER.legThrusterThrustFactor.set(0.8);
+                    RocketConfig.SERVER.massMultiplier.set(1.0);
+                    RocketConfig.SERVER.fuelMassEnabled.set(true);
                     RocketConfig.SERVER.enableEngineDebugLogging.set(false);
-                    RocketConfig.SERVER.maxFuelConsumption.save();
-                    RocketConfig.SERVER.ignitionFlow.save();
-                    RocketConfig.SERVER.jetpackThrust.save();
-                    RocketConfig.SERVER.legThrusterThrustFactor.save();
-                    RocketConfig.SERVER.enableEngineDebugLogging.save();
                 }
             }
         }
+        saveAllConfigs();
     }
 
     @Override
@@ -355,7 +335,7 @@ public class RocketSettingsScreen extends Screen {
         graphics.fill(0, 0, this.width, this.height, BG_COLOR);
 
         // 2. Sidebar Panel
-        int sidebarWidth = 135;
+        int sidebarWidth = Math.min(135, Math.max(96, this.width / 3));
         graphics.fill(0, 0, sidebarWidth, this.height, SIDEBAR_BG);
         graphics.fill(sidebarWidth, 0, sidebarWidth + 1, this.height, BORDER_COLOR);
 
@@ -369,8 +349,8 @@ public class RocketSettingsScreen extends Screen {
         graphics.fill(sidebarWidth + 1, bottomY, this.width, bottomY + 1, BORDER_COLOR);
 
         // 5. Header Texts
-        graphics.drawString(this.font, "Cosmonautics: Parts & Astra Transit", 16, 17, ACCENT_BLUE, false);
-        int headerX = sidebarWidth + 24;
+        graphics.drawString(this.font, "Cosmonautics: Parts & Astra Transit", 12, 17, ACCENT_BLUE, false);
+        int headerX = sidebarWidth + 16;
         graphics.drawString(this.font, activeTab.title, headerX, 10, TEXT_PRIMARY, false);
         graphics.drawString(this.font, activeTab.desc, headerX, 24, TEXT_SECONDARY, false);
 
@@ -382,6 +362,7 @@ public class RocketSettingsScreen extends Screen {
 
     @Override
     public void onClose() {
+        saveAllConfigs();
         this.minecraft.setScreen(this.lastScreen);
     }
 
@@ -393,19 +374,25 @@ public class RocketSettingsScreen extends Screen {
         private final int startX;
         private int currentY;
         private final int width;
+        private final int rowH;
+        private final int rowGap;
 
         public SettingList(int x, int y, int width) {
             this.startX = x;
             this.currentY = y;
             this.width = width;
+            int availH = Math.max(140, RocketSettingsScreen.this.height - y - 46);
+            int maxRows = 7;
+            int perRow = Math.clamp(availH / maxRows, 22, 40);
+            this.rowGap = perRow >= 34 ? 6 : (perRow >= 28 ? 3 : 2);
+            this.rowH = Math.max(20, perRow - this.rowGap);
         }
 
         public void addToggle(String name, String tooltip, boolean initial, Consumer<Boolean> onChange) {
-            int rowH = 34;
             int btnW = 75;
-            int btnH = 22;
+            int btnH = 20;
             int btnX = startX + width - btnW - 8;
-            int btnY = currentY + 6;
+            int btnY = currentY + (rowH - btnH) / 2;
 
             ModernSwitch toggle = new ModernSwitch(btnX, btnY, btnW, btnH, initial, onChange);
             if (tooltip != null) {
@@ -415,42 +402,14 @@ public class RocketSettingsScreen extends Screen {
             addRenderableWidget(new SettingRowLabel(startX, currentY, width - btnW - 16, rowH, name, tooltip));
             addRenderableWidget(toggle);
 
-            currentY += rowH + 6;
-        }
-
-        public void addCycle(String name, String tooltip, String[] options, int initialIndex, Consumer<Integer> onChange) {
-            int rowH = 34;
-            int btnW = 90;
-            int btnH = 22;
-            int btnX = startX + width - btnW - 8;
-            int btnY = currentY + 6;
-
-            final int[] index = { initialIndex };
-            ModernButton cycleBtn = new ModernButton(btnX, btnY, btnW, btnH,
-                Component.literal(options[index[0]]),
-                b -> {
-                    index[0] = (index[0] + 1) % options.length;
-                    onChange.accept(index[0]);
-                    b.setMessage(Component.literal(options[index[0]]));
-                },
-                ACCENT_BLUE);
-
-            if (tooltip != null) {
-                cycleBtn.setTooltip(Tooltip.create(Component.literal(tooltip)));
-            }
-
-            addRenderableWidget(new SettingRowLabel(startX, currentY, width - btnW - 16, rowH, name, tooltip));
-            addRenderableWidget(cycleBtn);
-
-            currentY += rowH + 6;
+            currentY += rowH + rowGap;
         }
 
         public void addSlider(String name, String tooltip, double current, double min, double max, double step, String suffix, Consumer<Double> onChange) {
-            int rowH = 34;
             int sliderW = 120;
-            int sliderH = 22;
+            int sliderH = 20;
             int sliderX = startX + width - sliderW - 8;
-            int sliderY = currentY + 6;
+            int sliderY = currentY + (rowH - sliderH) / 2;
 
             ModernSlider slider = new ModernSlider(sliderX, sliderY, sliderW, sliderH, current, min, max, step, suffix, onChange);
             if (tooltip != null) {
@@ -460,23 +419,7 @@ public class RocketSettingsScreen extends Screen {
             addRenderableWidget(new SettingRowLabel(startX, currentY, width - sliderW - 16, rowH, name, tooltip));
             addRenderableWidget(slider);
 
-            currentY += rowH + 6;
-        }
-
-        public void addPresetButton(String title, String description, Runnable onApply) {
-            int rowH = 40;
-            int btnW = 80;
-            int btnH = 22;
-            int btnX = startX + width - btnW - 8;
-            int btnY = currentY + 9;
-
-            addRenderableWidget(new SettingRowLabel(startX, currentY, width - btnW - 16, rowH, title, description));
-            addRenderableWidget(new ModernButton(btnX, btnY, btnW, btnH,
-                Component.literal("Apply"),
-                b -> onApply.run(),
-                ACCENT_GREEN));
-
-            currentY += rowH + 6;
+            currentY += rowH + rowGap;
         }
 
         public void addNotice(String text) {
@@ -513,22 +456,28 @@ public class RocketSettingsScreen extends Screen {
     }
 
     private static class SettingRowLabel extends Button {
-        private final String title;
-        private final String desc;
+        private final String titleFit;
+        private final String descFit;
 
         public SettingRowLabel(int x, int y, int width, int height, String title, String desc) {
             super(x, y, width, height, Component.literal(title), b -> {}, DEFAULT_NARRATION);
-            this.title = title;
-            this.desc = desc;
+            var font = Minecraft.getInstance().font;
+            int availW = Math.max(24, width - 8);
+            this.titleFit = font.width(title) > availW ? font.plainSubstrByWidth(title, Math.max(8, availW - 12)) + "..." : title;
+            if (desc != null && !desc.isEmpty()) {
+                this.descFit = font.width(desc) > availW ? font.plainSubstrByWidth(desc, Math.max(8, availW - 12)) + "..." : desc;
+            } else {
+                this.descFit = "";
+            }
             this.active = false;
         }
 
         @Override
         public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            graphics.drawString(Minecraft.getInstance().font, title, this.getX() + 4, this.getY() + 5, TEXT_PRIMARY, false);
-            if (desc != null && !desc.isEmpty()) {
-                String sub = desc.length() > 65 ? desc.substring(0, 62) + "..." : desc;
-                graphics.drawString(Minecraft.getInstance().font, sub, this.getX() + 4, this.getY() + 17, TEXT_SECONDARY, false);
+            var font = Minecraft.getInstance().font;
+            graphics.drawString(font, titleFit, this.getX() + 4, this.getY() + 3, TEXT_PRIMARY, false);
+            if (!descFit.isEmpty() && this.height >= 26) {
+                graphics.drawString(font, descFit, this.getX() + 4, this.getY() + 14, TEXT_SECONDARY, false);
             }
         }
     }
@@ -600,7 +549,7 @@ public class RocketSettingsScreen extends Screen {
         private final Consumer<Double> onChange;
 
         public ModernSlider(int x, int y, int width, int height, double current, double min, double max, double step, String suffix, Consumer<Double> onChange) {
-            super(x, y, width, height, Component.empty(), (current - min) / (max - min));
+            super(x, y, width, height, Component.empty(), max > min ? Math.clamp((current - min) / (max - min), 0.0, 1.0) : 0.0);
             this.min = min;
             this.max = max;
             this.step = step;
@@ -612,17 +561,18 @@ public class RocketSettingsScreen extends Screen {
         @Override
         protected void updateMessage() {
             double raw = min + this.value * (max - min);
+            double snapped = Math.clamp(Math.round(raw / step) * step, min, max);
             if (step >= 1.0) {
-                setMessage(Component.literal((int) Math.round(raw) + suffix));
+                setMessage(Component.literal((int) Math.round(snapped) + suffix));
             } else {
-                setMessage(Component.literal(String.format("%.2f", raw) + suffix));
+                setMessage(Component.literal(String.format(java.util.Locale.ROOT, "%.2f", snapped) + suffix));
             }
         }
 
         @Override
         protected void applyValue() {
             double raw = min + this.value * (max - min);
-            double snapped = Math.round(raw / step) * step;
+            double snapped = Math.clamp(Math.round(raw / step) * step, min, max);
             this.onChange.accept(snapped);
         }
 

@@ -11,7 +11,9 @@ public class SpaceHelmetItem extends DivingHelmetItem {
     }
 
     @Override
+    @SuppressWarnings("removal")
     public void initializeClient(java.util.function.Consumer<net.neoforged.neoforge.client.extensions.common.IClientItemExtensions> consumer) {
-        // Do not call super.initializeClient to fall back to the vanilla armor model and use our custom texture.
+        // Intentionally do not call super.initializeClient so Create's diving helmet custom renderer is skipped
+        // and vanilla armor rendering uses our Space Helmet texture.
     }
 }

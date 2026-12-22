@@ -25,6 +25,7 @@ public class ImGuiManager {
     private final List<Runnable> renderHooks = new CopyOnWriteArrayList<>();
 
     private boolean initialized = false;
+    private boolean initFailed = false;
     private boolean open = false;
     private long windowHandle = 0;
 
@@ -42,7 +43,7 @@ public class ImGuiManager {
     }
 
     public synchronized void init(long handle) {
-        if (initialized || handle == 0) return;
+        if (initialized || initFailed || handle == 0) return;
 
         try {
             this.windowHandle = handle;
@@ -59,7 +60,19 @@ public class ImGuiManager {
             initialized = true;
             LOGGER.info("[Cosmonautics] Dear ImGui successfully initialized!");
         } catch (Throwable t) {
-            LOGGER.error("[Cosmonautics] Failed to initialize Dear ImGui", t);
+            LOGGER.error("[Cosmonautics] Failed to initialize Dear ImGui; disabling ImGui UI for this session", t);
+            initFailed = true;
+            try { imGuiGl3.shutdown(); } catch (Throwable ignored) {}
+            try { imGuiGlfw.shutdown(); } catch (Throwable ignored) {}
+            try { ImGui.destroyContext(); } catch (Throwable ignored) {}
+            initialized = false;
+            windowHandle = 0;
+        }
+    }
+
+    public void restoreDefaultTheme() {
+        if (initialized) {
+            setupTheme();
         }
     }
 
@@ -115,11 +128,19 @@ public class ImGuiManager {
         }
     }
 
+    public boolean hasRenderHooks() {
+        return !renderHooks.isEmpty();
+    }
+
     public boolean isOpen() {
         return open;
     }
 
     public void setOpen(boolean open) {
+        if (open && renderHooks.isEmpty()) {
+            this.open = false;
+            return;
+        }
         this.open = open;
         updateCursorMode();
     }
@@ -141,6 +162,8 @@ public class ImGuiManager {
     }
 
     public void render() {
+        if (!open) return;
+
         if (!initialized) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.getWindow() != null && mc.getWindow().getWindow() != 0) {
@@ -149,15 +172,16 @@ public class ImGuiManager {
             if (!initialized) return;
         }
 
-        if (!open) return;
-
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen != null) return;
 
+        boolean frameStarted = false;
+        boolean rendered = false;
         try {
             imGuiGlfw.newFrame();
             imGuiGl3.newFrame();
             ImGui.newFrame();
+            frameStarted = true;
 
             for (Runnable hook : renderHooks) {
                 try {
@@ -168,13 +192,17 @@ public class ImGuiManager {
             }
 
             ImGui.render();
+            rendered = true;
             imGuiGl3.renderDrawData(ImGui.getDrawData());
-
+        } catch (Throwable t) {
+            LOGGER.error("[Cosmonautics] Error in ImGuiManager.render()", t);
+        } finally {
+            if (frameStarted && !rendered) {
+                try { ImGui.endFrame(); } catch (Throwable ignored) {}
+            }
             RenderSystem.enableDepthTest();
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
-        } catch (Throwable t) {
-            LOGGER.error("[Cosmonautics] Error in ImGuiManager.render()", t);
         }
     }
 
@@ -194,23 +222,30 @@ public class ImGuiManager {
             if (!initialized) return;
         }
 
+        boolean frameStarted = false;
+        boolean rendered = false;
         try {
             imGuiGlfw.newFrame();
             imGuiGl3.newFrame();
             ImGui.newFrame();
+            frameStarted = true;
 
             if (renderAction != null) {
                 renderAction.run();
             }
 
             ImGui.render();
+            rendered = true;
             imGuiGl3.renderDrawData(ImGui.getDrawData());
-
+        } catch (Throwable t) {
+            LOGGER.error("[Cosmonautics] Error in ImGuiManager.renderScreen()", t);
+        } finally {
+            if (frameStarted && !rendered) {
+                try { ImGui.endFrame(); } catch (Throwable ignored) {}
+            }
             RenderSystem.enableDepthTest();
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
-        } catch (Throwable t) {
-            LOGGER.error("[Cosmonautics] Error in ImGuiManager.renderScreen()", t);
         }
     }
 
@@ -250,12 +285,15 @@ public class ImGuiManager {
     }
 
     public void destroy() {
+        initFailed = false;
         if (!initialized) return;
         try {
             imGuiGl3.shutdown();
             imGuiGlfw.shutdown();
             ImGui.destroyContext();
             initialized = false;
+            windowHandle = 0;
+            open = false;
             LOGGER.info("[Cosmonautics] Dear ImGui destroyed.");
         } catch (Throwable t) {
             LOGGER.error("[Cosmonautics] Error disposing ImGui", t);

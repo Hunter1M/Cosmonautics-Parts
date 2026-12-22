@@ -39,16 +39,33 @@ public class DrainValveBlockEntity extends SmartBlockEntity implements IHaveGogg
         return getBlockState().hasProperty(DrainValveBlock.POWERED) && getBlockState().getValue(DrainValveBlock.POWERED);
     }
 
+    private Direction lastCachedFacing = null;
+
+    public void clearVenting() {
+        FluidTankBlockEntity tank = getTank();
+        if (tank instanceof ITankPressure pressureTank) {
+            pressureTank.setVenting(false);
+        }
+        targetTank = new WeakReference<>(null);
+        lastCachedFacing = null;
+    }
+
     public FluidTankBlockEntity getTank() {
+        if (!getBlockState().hasProperty(DrainValveBlock.FACING)) {
+            return null;
+        }
+        Direction facing = getBlockState().getValue(DrainValveBlock.FACING);
         FluidTankBlockEntity tank = targetTank.get();
-        if (tank == null || tank.isRemoved()) {
+        if (tank == null || tank.isRemoved() || lastCachedFacing != facing) {
             targetTank = new WeakReference<>(null);
-            if (!getBlockState().hasProperty(DrainValveBlock.FACING))
-                return null;
-            Direction attachedDir = getBlockState().getValue(DrainValveBlock.FACING).getOpposite();
+            lastCachedFacing = facing;
+            Direction attachedDir = facing.getOpposite();
             if (level == null)
                 return null;
-            BlockEntity be = level.getBlockEntity(worldPosition.relative(attachedDir));
+            BlockPos targetPos = worldPosition.relative(attachedDir);
+            if (!level.isLoaded(targetPos))
+                return null;
+            BlockEntity be = level.getBlockEntity(targetPos);
             if (be instanceof FluidTankBlockEntity tankBe) {
                 targetTank = new WeakReference<>(tank = tankBe);
             }

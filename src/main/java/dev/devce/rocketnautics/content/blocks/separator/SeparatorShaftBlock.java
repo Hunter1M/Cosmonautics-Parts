@@ -219,7 +219,11 @@ public class SeparatorShaftBlock extends DirectionalKineticBlock implements IBE<
                         if (level.getBlockState(pos) != state)
                             IWrenchable.playRotateSound(level, pos);
 
-                        chaining.disconnect(level, relative, adjacent, dir.getOpposite());
+                        if (linked) {
+                            chaining.disconnect(level, relative, adjacent, dir.getOpposite());
+                        } else {
+                            chaining.connectTo(level, relative, adjacent, dir.getOpposite());
+                        }
 
                         return InteractionResult.SUCCESS;
                     }

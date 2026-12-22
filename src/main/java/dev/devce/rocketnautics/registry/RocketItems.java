@@ -24,6 +24,8 @@ import org.jspecify.annotations.NonNull;
 public class RocketItems {
     private static final SimulatedRegistrate REGISTRATE = RocketNautics.getRegistrate();
 
+    static { REGISTRATE.setCreativeTab(RocketTabs.RESOURCE_TAB); }
+
     public static final ItemEntry<RocketItem> MUSIC_DISC_SPACE = REGISTRATE.item("music_disc_space", RocketItem::new)
             .properties(p -> p.stacksTo(1).rarity(Rarity.RARE)
                     .jukeboxPlayable(ResourceKey.create(Registries.JUKEBOX_SONG, ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "brittle_rille"))))
@@ -61,7 +63,10 @@ public class RocketItems {
             .properties(p -> p.stacksTo(1))
             .register();
 
-    static { REGISTRATE.setCreativeTab(RocketTabs.RESOURCE_TAB); }
+    public static final ItemEntry<dev.devce.rocketnautics.content.items.hose.FluidHoseItem> FLUID_HOSE = REGISTRATE
+            .item("fluid_hose", dev.devce.rocketnautics.content.items.hose.FluidHoseItem::new)
+            .properties(p -> p.stacksTo(1))
+            .register();
 
     public static final ItemEntry<RocketItem> TITANIUM_INGOT = taggedIngredient("titanium_ingot", RocketTags.MetalTags.TITANIUM.ingots, Tags.Items.INGOTS);
 
@@ -82,6 +87,24 @@ public class RocketItems {
     public static final ItemEntry<RocketItem> TITANIUM_NOZZLE = taggedIngredientFireResistant("titanium_nozzle", RocketTags.ItemTags.NOZZLES.tag);
 
     public static final ItemEntry<RocketItem> COPPER_NOZZLE = taggedIngredient("copper_nozzle", RocketTags.ItemTags.NOZZLES.tag);
+
+    public static final ItemEntry<SealDetectorItem> SEAL_DETECTOR = REGISTRATE
+            .item("seal_detector", SealDetectorItem::new)
+            .properties(p -> p.stacksTo(1))
+            .transform(noGeneratedModel())
+            .register();
+
+    public static final ItemEntry<AtmosphereAnalyzerItem> ATMOSPHERE_ANALYZER = REGISTRATE
+            .item("atmosphere_analyzer", AtmosphereAnalyzerItem::new)
+            .properties(p -> p.stacksTo(1))
+            .transform(noGeneratedModel())
+            .register();
+
+    public static final ItemEntry<MiningLaserItem> MINING_LASER = REGISTRATE
+            .item("mining_laser", MiningLaserItem::new)
+            .properties(p -> p.stacksTo(1))
+            .transform(noGeneratedModel())
+            .register();
 
     static { REGISTRATE.setCreativeTab(null); }
 

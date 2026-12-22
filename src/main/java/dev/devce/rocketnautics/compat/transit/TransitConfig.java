@@ -37,6 +37,8 @@ public final class TransitConfig {
    public static final BooleanValue PREVENT_MOON_PHANTOMS;
    public static final BooleanValue TIER_GATING;
    public static final BooleanValue TIER_ALLOW_EARTH_RETURN;
+   public static final BooleanValue DISABLE_AD_ASTRA_ROCKETS;
+   public static final BooleanValue LANDING_PAD_SNAP;
    public static final IntValue TIER_NON_SHIP_MAX;
    public static final IntValue TIER_EARTH;
    public static final IntValue TIER_EARTH_ORBIT;
@@ -74,6 +76,68 @@ public final class TransitConfig {
             OTHER_TRIGGER.get()
          );
       }
+
+      if (ORBIT_REENTRY.get() >= ORBIT_ARRIVAL.get()) {
+         logger.warn(
+            "Astra Transit config: orbit_reentry_y ({}) >= orbit_arrival_y ({}); orbital arrivals may immediately re-enter the surface.",
+            ORBIT_REENTRY.get(),
+            ORBIT_ARRIVAL.get()
+         );
+      }
+
+      if (ORBITAL_STAGING.get() && !NAVIGATION.get()) {
+         logger.warn(
+            "Astra Transit config: orbital_staging is enabled while space_navigation.enabled is false; interplanetary travel will be unavailable."
+         );
+      }
+
+      if (ASCENT_START.get() >= OVERWORLD_TRIGGER.get()) {
+         logger.warn(
+            "Astra Transit config: ascent_hud.start_y ({}) >= overworld trigger_y ({}); ascent meter will remain hidden in the Overworld.",
+            ASCENT_START.get(),
+            OVERWORLD_TRIGGER.get()
+         );
+      }
+
+      if (ASCENT_START.get() >= MOON_TRIGGER.get()) {
+         logger.warn(
+            "Astra Transit config: ascent_hud.start_y ({}) >= moon trigger_y ({}); ascent meter will remain hidden on the Moon.",
+            ASCENT_START.get(),
+            MOON_TRIGGER.get()
+         );
+      }
+
+      if (ASCENT_START.get() >= OTHER_TRIGGER.get()) {
+         logger.warn(
+            "Astra Transit config: ascent_hud.start_y ({}) >= other_dimensions_trigger_y ({}); ascent meter will remain hidden on other planets.",
+            ASCENT_START.get(),
+            OTHER_TRIGGER.get()
+         );
+      }
+
+      if (LIMIT_ASCENT.get() && SLOWDOWN_START.get() >= OVERWORLD_TRIGGER.get()) {
+         logger.warn(
+            "Astra Transit config: ascent_speed.start_y ({}) >= overworld trigger_y ({}); ascent speed limiter will not activate before Overworld transfer.",
+            SLOWDOWN_START.get(),
+            OVERWORLD_TRIGGER.get()
+         );
+      }
+
+      if (LIMIT_ASCENT.get() && SLOWDOWN_START.get() >= MOON_TRIGGER.get()) {
+         logger.warn(
+            "Astra Transit config: ascent_speed.start_y ({}) >= moon trigger_y ({}); ascent speed limiter will not activate before Moon transfer.",
+            SLOWDOWN_START.get(),
+            MOON_TRIGGER.get()
+         );
+      }
+
+      if (LIMIT_ASCENT.get() && SLOWDOWN_START.get() >= OTHER_TRIGGER.get()) {
+         logger.warn(
+            "Astra Transit config: ascent_speed.start_y ({}) >= other_dimensions_trigger_y ({}); ascent speed limiter will not activate before other-planet transfer.",
+            SLOWDOWN_START.get(),
+            OTHER_TRIGGER.get()
+         );
+      }
    }
 
    private TransitConfig() {
@@ -83,7 +147,7 @@ public final class TransitConfig {
       Builder b = new Builder();
       ENABLED = b.comment("Enable automatic altitude travel.").define("enabled", true);
       ENTITIES = b.comment("Move players, mobs, dropped items, projectiles, vehicles and other dimension-capable entities.").define("teleport_entities", true);
-      SHIPS = b.comment("Move entire Sable / Create Aeronautics ships. Requires Sable and a compatible AeroPortals 1.4.x release (1.4.1 or newer).")
+      SHIPS = b.comment("Move entire Sable / Create Aeronautics ships across dimensions (powered by bundled Dimensional Sable).")
          .define("teleport_ships", true);
       COOLDOWN = b.comment("Ticks before a transferred entity or ship may travel again. 20 ticks = 1 second.").defineInRange("cooldown_ticks", 100, 1, 12000);
       b.push("overworld_to_moon");
@@ -122,13 +186,13 @@ public final class TransitConfig {
          b,
          "other_dimensions_trigger_y",
          1000.0,
-         "Navigation threshold in other planets and orbit dimensions. Overworld and Moon retain their existing trigger_y settings."
+         "Ascent threshold in other Ad Astra planets (Mars, Venus, Mercury, Glacio) and orbit dimensions. Overworld and Moon retain their own trigger_y settings."
       );
       OTHER_ARRIVAL = height(
          b,
          "other_dimensions_arrival_y",
          600.0,
-         "Arrival height in other planets and orbit dimensions. Overworld and Moon retain their existing arrival_y settings."
+         "Surface arrival height in other Ad Astra planets (Mars, Venus, Mercury, Glacio). Overworld and Moon retain their own arrival_y settings."
       );
       b.pop();
       b.push("environment");
@@ -184,6 +248,16 @@ public final class TransitConfig {
       TIER_MERCURY = b.comment("Required Transit Drive tier to travel to Mercury.").defineInRange("mercury", 3, 0, 4);
       TIER_GLACIO = b.comment("Required Transit Drive tier to travel to Glacio.").defineInRange("glacio", 4, 0, 4);
       b.pop();
+      b.pop();
+      b.push("ad_astra");
+      DISABLE_AD_ASTRA_ROCKETS = b.comment(
+            "Disable Ad Astra's Tier 1-4 rocket crafting recipes in the NASA Workbench so players travel using Cosmonautics ships and Transit Drives instead."
+         )
+         .define("disable_rocket_crafting", false);
+      LANDING_PAD_SNAP = b.comment(
+            "When arriving on a planet surface, horizontally snap the ship onto the nearest Landing Pad Beacon within 256 blocks."
+         )
+         .define("landing_pad_snap", true);
       b.pop();
       SPEC = b.build();
    }

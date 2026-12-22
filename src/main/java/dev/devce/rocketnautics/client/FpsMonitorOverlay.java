@@ -32,6 +32,8 @@ public class FpsMonitorOverlay {
 
     private static long lastGcCount = -1;
     private static long lastGcTime = -1;
+    private static long lastGcSampleMs = -1;
+    private static boolean wasEnabled = false;
     private static float gcRate = 0.0f;
 
     private static long lastFrameTimeNano = System.nanoTime();
@@ -44,6 +46,7 @@ public class FpsMonitorOverlay {
     private static String cachedGcStr = "0.0%";
     private static String cachedPosStr = "Pos: X:0 Y:0 Z:0";
     private static String cachedAltStr = "0m";
+    private static String cachedDimStr = "overworld";
     private static String cachedChunkStr = "0";
     private static String cachedEntitiesStr = "0";
     private static String cachedParticlesStr = "0";
@@ -54,7 +57,20 @@ public class FpsMonitorOverlay {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        if (!enabled) return;
+        if (!enabled) {
+            wasEnabled = false;
+            return;
+        }
+        if (!wasEnabled) {
+            wasEnabled = true;
+            lastGcCount = -1;
+            lastGcTime = -1;
+            lastGcSampleMs = -1;
+            lastFrameTimeNano = System.nanoTime();
+            fpsRingHead = 0;
+            fpsRingCount = 0;
+            updateTicker = 0;
+        }
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
@@ -80,12 +96,15 @@ public class FpsMonitorOverlay {
             if (time > 0) totalGcTime += time;
         }
 
-        if (lastGcCount != -1) {
-            long timeDiff = totalGcTime - lastGcTime;
-            gcRate = Mth.clamp(timeDiff / 250.0f * 100.0f, 0.0f, 100.0f);
+        long nowMs = System.currentTimeMillis();
+        if (lastGcCount != -1 && lastGcSampleMs > 0) {
+            long timeDiff = Math.max(0L, totalGcTime - lastGcTime);
+            long elapsed = Math.max(1L, nowMs - lastGcSampleMs);
+            gcRate = Mth.clamp((timeDiff / (float) elapsed) * 100.0f, 0.0f, 100.0f);
         }
         lastGcCount = totalGcCount;
         lastGcTime = totalGcTime;
+        lastGcSampleMs = nowMs;
         cachedGcStr = (int) gcRate + "." + (int) ((gcRate * 10) % 10) + "%";
 
         // 2. RAM Stats
@@ -97,21 +116,26 @@ public class FpsMonitorOverlay {
 
         // 3. Simple text string caches
         cachedFpsStr = Integer.toString(currentFps);
+        cachedFrameTimeStr = (int) lastFrameMs + "." + (int) ((lastFrameMs * 10) % 10) + " ms";
 
         Vec3 p = mc.player.position();
         cachedPosStr = "Pos: X:" + (int) p.x + " Y:" + (int) p.y + " Z:" + (int) p.z;
 
         double camY = mc.gameRenderer.getMainCamera().getPosition().y;
         cachedAltStr = (int) camY + "m";
+        cachedDimStr = mc.level.dimension().location().getPath();
 
         cachedChunkStr = mc.level.getChunkSource().gatherStats();
         cachedEntitiesStr = mc.levelRenderer.getEntityStatistics();
         cachedParticlesStr = mc.particleEngine.countParticles();
     }
 
+    private static final net.minecraft.resources.ResourceLocation TARGET_LAYER =
+            net.neoforged.neoforge.client.gui.VanillaGuiLayers.HOTBAR;
+
     @SubscribeEvent
     public static void onRenderGui(RenderGuiLayerEvent.Post event) {
-        if (!enabled) return;
+        if (!enabled || !TARGET_LAYER.equals(event.getName())) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.options.hideGui) return;
 
@@ -139,7 +163,7 @@ public class FpsMonitorOverlay {
         int curY = y + 6;
 
         // Header
-        g.drawString(font, "⚡ COSMONAUTICS MONITOR ⚡", x + 10, curY, 0xFF00E5FF, false);
+        g.drawString(font, "COSMONAUTICS MONITOR", x + 10, curY, 0xFF00E5FF, false);
         curY += 14;
 
         g.fill(x + 6, curY, x + width - 6, curY + 1, 0x33FFFFFF);
@@ -152,7 +176,6 @@ public class FpsMonitorOverlay {
         g.drawString(font, cachedFpsStr, x + 35, curY, fpsColor, true);
 
         g.drawString(font, "FrameTime: ", x + 90, curY, 0xFFAAAAAA, false);
-        cachedFrameTimeStr = (int) lastFrameMs + "." + (int) ((lastFrameMs * 10) % 10) + " ms";
         g.drawString(font, cachedFrameTimeStr, x + 155, curY, 0xFF00E5FF, false);
         curY += 12;
 
@@ -184,11 +207,11 @@ public class FpsMonitorOverlay {
         curY += 6;
 
         // --- WORLD TELEMETRY ---
-        g.drawString(font, "🌐 WORLD TELEMETRY", x + 10, curY, 0xFFFFCC00, false);
+        g.drawString(font, "WORLD TELEMETRY", x + 10, curY, 0xFFFFCC00, false);
         curY += 12;
 
         g.drawString(font, "Dimension: ", x + 8, curY, 0xFFAAAAAA, false);
-        g.drawString(font, mc.level.dimension().location().getPath(), x + 70, curY, 0xFF00FFCC, false);
+        g.drawString(font, cachedDimStr, x + 70, curY, 0xFF00FFCC, false);
         curY += 12;
 
         g.drawString(font, cachedPosStr, x + 8, curY, 0xFFCCCCCC, false);
@@ -205,6 +228,7 @@ public class FpsMonitorOverlay {
         if (fpsRingCount < 2) return;
 
         // Draw graph directly using ring buffer indices
+        int denom = Math.max(1, fpsRingCount - 1);
         for (int i = 0; i < fpsRingCount - 1; i++) {
             int idx1 = (fpsRingHead - fpsRingCount + i + MAX_SAMPLES) % MAX_SAMPLES;
             int idx2 = (fpsRingHead - fpsRingCount + i + 1 + MAX_SAMPLES) % MAX_SAMPLES;
@@ -212,8 +236,8 @@ public class FpsMonitorOverlay {
             float v1 = Mth.clamp(fpsRing[idx1], minVal, maxVal);
             float v2 = Mth.clamp(fpsRing[idx2], minVal, maxVal);
 
-            int x1 = x + (i * w) / MAX_SAMPLES;
-            int x2 = x + ((i + 1) * w) / MAX_SAMPLES;
+            int x1 = x + (i * w) / denom;
+            int x2 = x + ((i + 1) * w) / denom;
 
             int y1 = y + h - (int) (((v1 - minVal) / (maxVal - minVal)) * h);
             int y2 = y + h - (int) (((v2 - minVal) / (maxVal - minVal)) * h);

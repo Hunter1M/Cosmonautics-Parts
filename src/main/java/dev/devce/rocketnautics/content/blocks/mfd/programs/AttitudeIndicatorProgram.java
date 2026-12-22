@@ -137,7 +137,7 @@ public class AttitudeIndicatorProgram implements MFDProgram {
 
             for (int dx = -maxDx; dx <= maxDx; dx++) {
                 int px = cx + dx;
-                double dist = dx * normalX + screenY * normalY - pitchOffset;
+                double dist = dx * normalX + screenY * normalY + pitchOffset;
 
                 int bayer = BAYER4[py & 3][px & 3];
                 int color = computeSkyGroundPixel(dist, bayer);
@@ -169,15 +169,17 @@ public class AttitudeIndicatorProgram implements MFDProgram {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
+    private static final int[] PITCH_RUNGS = {-60, -50, -40, -30, -20, -10, 10, 20, 30, 40, 50, 60};
+    private static final int[] END_SIGNS = {-1, 1};
+
     private void renderPitchLadder(MFDCanvas canvas, int cx, int cy, double pitch, double roll) {
         double normalX = -Math.sin(roll);
         double normalY = Math.cos(roll);
+        // Screen-space tangent perpendicular to (normalX, -normalY): dx*normalX - dy*normalY = 0
         double tanX = normalY;
-        double tanY = -normalX;
+        double tanY = normalX;
 
-        int[] rungs = {-60, -50, -40, -30, -20, -10, 10, 20, 30, 40, 50, 60};
-
-        for (int rungDeg : rungs) {
+        for (int rungDeg : PITCH_RUNGS) {
             double distFromCenter = (rungDeg - pitch) * PITCH_SCALE;
             if (Math.abs(distFromCenter) > RADIUS - 4) continue;
 
@@ -202,7 +204,7 @@ public class AttitudeIndicatorProgram implements MFDProgram {
             int tickDir = (rungDeg > 0) ? -1 : 1;
             int tickLen = major ? 3 : 2;
 
-            for (int endSign : new int[]{-1, 1}) {
+            for (int endSign : END_SIGNS) {
                 double endX = rungCenterX + endSign * halfLen * tanX;
                 double endY = rungCenterY + endSign * halfLen * tanY;
 

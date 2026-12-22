@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "rocketnautics:block/monitoring_station_front",
+    "south": "rocketnautics:block/monitoring_station_rear",
+    "east": "rocketnautics:block/monitoring_station_side",
+    "west": "rocketnautics:block/monitoring_station_side",
+    "up": "rocketnautics:block/ar_machine_generic",
+    "down": "rocketnautics:block/ar_machine_generic",
+    "particle": "rocketnautics:block/monitoring_station_front"
+  }
+}

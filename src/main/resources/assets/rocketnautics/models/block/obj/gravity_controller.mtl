@@ -1,0 +1,7 @@
+# Adapted from AdvancedRocketry-1.12 (MIT License)
+newmtl None
+map_Kd rocketnautics:block/gravity_controller
+
+newmtl None_NONE
+map_Kd rocketnautics:block/gravity_controller
+

@@ -11,6 +11,7 @@ import com.simibubi.create.content.fluids.tank.CreativeFluidTankBlockEntity;
 import com.simibubi.create.content.fluids.tank.FluidTankBlock;
 import com.simibubi.create.content.fluids.tank.FluidTankBlockEntity;
 import dev.devce.rocketnautics.RocketConfig;
+import dev.devce.rocketnautics.RocketNautics;
 import dev.devce.rocketnautics.content.blocks.drain_valve.DrainValveBlockEntity;
 import dev.devce.rocketnautics.content.fluids.ITankPressure;
 import dev.devce.rocketnautics.content.items.JetpackItem;
@@ -58,12 +59,42 @@ public final class CosmonauticsCommand {
     private static final Map<UUID, ClipboardEntry> clipboard = new HashMap<>();
     private static final Path STORAGE_PATH = FMLPaths.CONFIGDIR.get().resolve("rocketnautics_ships");
 
+    private static final java.util.regex.Pattern VALID_SHIP_NAME = java.util.regex.Pattern.compile("^[a-zA-Z0-9_-]{1,64}$");
+    private static final long MAX_SHIP_NBT_BYTES = 16L * 1024L * 1024L;
+
     static {
         try {
             Files.createDirectories(STORAGE_PATH);
         } catch (IOException e) {
-            Sable.LOGGER.error("Failed to create ship storage directory", e);
+            RocketNautics.LOGGER.error("Failed to create ship storage directory", e);
         }
+    }
+
+    public static void clearClipboard(UUID uuid) {
+        clipboard.remove(uuid);
+    }
+
+    public static void clearAllClipboards() {
+        clipboard.clear();
+    }
+
+    private static Path resolveShipFile(String name) {
+        if (name == null || !VALID_SHIP_NAME.matcher(name).matches()) return null;
+        Path base = STORAGE_PATH.toAbsolutePath().normalize();
+        Path file = base.resolve(name + ".nbt").normalize();
+        return file.startsWith(base) ? file : null;
+    }
+
+    private static volatile List<String> cachedCartridgeNames = List.of();
+    private static volatile long cachedCartridgeNamesMs = 0L;
+
+    private static List<String> getCachedCartridgeNames() {
+        long now = System.currentTimeMillis();
+        if (now - cachedCartridgeNamesMs >= 5000L) {
+            cachedCartridgeNamesMs = now;
+            cachedCartridgeNames = dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager.listCartridges();
+        }
+        return cachedCartridgeNames;
     }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -74,9 +105,9 @@ public final class CosmonauticsCommand {
         dispatcher.register(rn);
 
         dispatcher.register(Commands.literal("cartridge")
+            .requires(source -> source.hasPermission(2))
             .then(Commands.argument("id", StringArgumentType.string())
-                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                    dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager.listCartridges(), builder))
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(getCachedCartridgeNames(), builder))
                 .executes(ctx -> executeGiveCartridge(ctx.getSource(), StringArgumentType.getString(ctx, "id"))))
             .executes(ctx -> executeGiveCartridge(ctx.getSource(), "default")));
 
@@ -106,11 +137,14 @@ public final class CosmonauticsCommand {
         return Commands.literal(rootLiteral)
             .requires(source -> source.hasPermission(2))
 
+            // 0. /cosmo status
+            .then(Commands.literal("status")
+                .executes(CosmonauticsCommand::executeStatus))
+
             // 0. /cosmo cartridge <id>
             .then(Commands.literal("cartridge")
                 .then(Commands.argument("id", StringArgumentType.string())
-                    .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                        dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager.listCartridges(), builder))
+                    .suggests((context, builder) -> SharedSuggestionProvider.suggest(getCachedCartridgeNames(), builder))
                     .executes(ctx -> executeGiveCartridge(ctx.getSource(), StringArgumentType.getString(ctx, "id"))))
                 .executes(ctx -> executeGiveCartridge(ctx.getSource(), "default")))
 
@@ -190,8 +224,11 @@ public final class CosmonauticsCommand {
 
     private static List<String> getSavedShipNames() {
         try (Stream<Path> stream = Files.list(STORAGE_PATH)) {
-            return stream.filter(p -> p.toString().endsWith(".nbt"))
-                    .map(p -> p.getFileName().toString().replace(".nbt", ""))
+            return stream.filter(p -> p.getFileName().toString().endsWith(".nbt"))
+                    .map(p -> {
+                        String fn = p.getFileName().toString();
+                        return fn.substring(0, fn.length() - 4);
+                    })
                     .collect(Collectors.toList());
         } catch (Exception e) {
             return List.of();
@@ -204,8 +241,8 @@ public final class CosmonauticsCommand {
 
         HitResult hit = player.pick(128.0, 1.0f, false);
         if (hit instanceof BlockHitResult blockHit) {
-            ServerSubLevel subLevel = (ServerSubLevel) Sable.HELPER.getContaining(source.getLevel(), blockHit.getBlockPos());
-            if (subLevel != null) {
+            SubLevel raw = Sable.HELPER.getContaining(source.getLevel(), blockHit.getBlockPos());
+            if (raw instanceof ServerSubLevel subLevel) {
                 CompoundTag tag = subLevel.getPlot().save();
                 clipboard.put(player.getUUID(), new ClipboardEntry(tag, subLevel.getPlot().plotPos));
                 source.sendSuccess(() -> Component.literal("§6[Cosmonautics] §aShip copied to local clipboard."), true);
@@ -233,21 +270,38 @@ public final class CosmonauticsCommand {
         CommandSourceStack source = ctx.getSource();
         ServerPlayer player = source.getPlayerOrException();
         String name = StringArgumentType.getString(ctx, "name");
+        Path file = resolveShipFile(name);
+        if (file == null) {
+            source.sendFailure(Component.literal("§c[Cosmonautics] Invalid ship name! Use only letters, digits, '_' or '-' (1-64 chars)."));
+            return 0;
+        }
 
         HitResult hit = player.pick(128.0, 1.0f, false);
         if (hit instanceof BlockHitResult blockHit) {
-            ServerSubLevel subLevel = (ServerSubLevel) Sable.HELPER.getContaining(source.getLevel(), blockHit.getBlockPos());
-            if (subLevel != null) {
+            SubLevel raw = Sable.HELPER.getContaining(source.getLevel(), blockHit.getBlockPos());
+            if (raw instanceof ServerSubLevel subLevel) {
                 CompoundTag tag = subLevel.getPlot().save();
                 CompoundTag fileTag = new CompoundTag();
                 fileTag.put("Data", tag);
                 fileTag.putLong("PlotPos", ChunkPos.asLong(subLevel.getPlot().plotPos.x, subLevel.getPlot().plotPos.z));
 
+                Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
                 try {
-                    NbtIo.writeCompressed(fileTag, STORAGE_PATH.resolve(name + ".nbt"));
+                    NbtIo.writeCompressed(fileTag, tmp);
+                    if (Files.size(tmp) > MAX_SHIP_NBT_BYTES) {
+                        Files.deleteIfExists(tmp);
+                        source.sendFailure(Component.literal("§c[Cosmonautics] Ship exceeds maximum saved size (" + (MAX_SHIP_NBT_BYTES / (1024 * 1024)) + " MB)."));
+                        return 0;
+                    }
+                    try {
+                        Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                        Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
                     source.sendSuccess(() -> Component.literal("§6[Cosmonautics] §aShip saved to disk as '§e" + name + "§a'."), true);
                     return 1;
                 } catch (IOException e) {
+                    try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
                     source.sendFailure(Component.literal("§c[Cosmonautics] Failed to save ship: " + e.getMessage()));
                     return 0;
                 }
@@ -261,7 +315,11 @@ public final class CosmonauticsCommand {
         CommandSourceStack source = ctx.getSource();
         ServerPlayer player = source.getPlayerOrException();
         String name = StringArgumentType.getString(ctx, "name");
-        Path file = STORAGE_PATH.resolve(name + ".nbt");
+        Path file = resolveShipFile(name);
+        if (file == null) {
+            source.sendFailure(Component.literal("§c[Cosmonautics] Invalid ship name!"));
+            return 0;
+        }
 
         if (!Files.exists(file)) {
             source.sendFailure(Component.literal("§c[Cosmonautics] Saved ship '§e" + name + "§c' does not exist!"));
@@ -269,11 +327,11 @@ public final class CosmonauticsCommand {
         }
 
         try {
-            CompoundTag fileTag = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+            CompoundTag fileTag = NbtIo.readCompressed(file, NbtAccounter.create(MAX_SHIP_NBT_BYTES));
             CompoundTag data = fileTag.getCompound("Data");
             ChunkPos plotPos = new ChunkPos(fileTag.getLong("PlotPos"));
             return spawnShip(source, player, new ClipboardEntry(data, plotPos));
-        } catch (IOException e) {
+        } catch (Exception e) {
             source.sendFailure(Component.literal("§c[Cosmonautics] Failed to load ship: " + e.getMessage()));
             return 0;
         }
@@ -291,7 +349,11 @@ public final class CosmonauticsCommand {
 
     private static int deleteShip(CommandContext<CommandSourceStack> ctx) {
         String name = StringArgumentType.getString(ctx, "name");
-        Path file = STORAGE_PATH.resolve(name + ".nbt");
+        Path file = resolveShipFile(name);
+        if (file == null) {
+            ctx.getSource().sendFailure(Component.literal("§c[Cosmonautics] Invalid ship name!"));
+            return 0;
+        }
         if (Files.exists(file)) {
             try {
                 Files.delete(file);
@@ -317,26 +379,56 @@ public final class CosmonauticsCommand {
             targetPos = new Vector3d(hit.getLocation().x, hit.getLocation().y, hit.getLocation().z);
         }
 
-        dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer container =
-                (dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer) dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(source.getLevel());
-        if (container == null) return 0;
-        Pose3d pose = new Pose3d(targetPos.add(0, 0.1, 0), new Quaterniond(), new Vector3d(0), new Vector3d(1));
-        ServerSubLevel newShip = (ServerSubLevel) container.allocateNewSubLevel(pose);
+        dev.ryanhcode.sable.api.sublevel.SubLevelContainer rawContainer =
+                dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(source.getLevel());
+        if (!(rawContainer instanceof dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer container)) {
+            source.sendFailure(Component.literal("§c[Cosmonautics] Ship container is unavailable in this dimension."));
+            return 0;
+        }
 
-        CompoundTag remappedTag = entry.tag.copy();
-        remapBlockEntityPositions(remappedTag, entry.sourcePlotPos, newShip.getPlot().plotPos);
+        ServerSubLevel newShip = null;
+        try {
+            Pose3d pose = new Pose3d(targetPos.add(0, 0.1, 0), new Quaterniond(), new Vector3d(0), new Vector3d(1));
+            SubLevel allocated = container.allocateNewSubLevel(pose);
+            if (!(allocated instanceof ServerSubLevel ssl)) {
+                if (allocated != null) {
+                    try { allocated.markRemoved(); } catch (Exception ignored) {}
+                }
+                source.sendFailure(Component.literal("§c[Cosmonautics] Failed to allocate server sub-level."));
+                return 0;
+            }
+            newShip = ssl;
 
-        newShip.getPlot().load(remappedTag);
-        newShip.updateLastPose();
+            CompoundTag remappedTag = entry.tag.copy();
+            remapBlockEntityPositions(remappedTag, entry.sourcePlotPos, newShip.getPlot().plotPos);
 
-        source.sendSuccess(() -> Component.literal("§6[Cosmonautics] §aShip successfully spawned into world."), true);
-        return 1;
+            newShip.getPlot().load(remappedTag);
+            newShip.updateLastPose();
+
+            source.sendSuccess(() -> Component.literal("§6[Cosmonautics] §aShip successfully spawned into world."), true);
+            return 1;
+        } catch (Exception e) {
+            if (newShip != null) {
+                try {
+                    if (newShip.getPlot() != null) {
+                        container.removeSubLevel(newShip.getPlot().plotPos.x, newShip.getPlot().plotPos.z,
+                                dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason.REMOVED);
+                    } else {
+                        newShip.markRemoved();
+                    }
+                } catch (Exception ignored) {
+                    try { newShip.markRemoved(); } catch (Exception ignored2) {}
+                }
+            }
+            source.sendFailure(Component.literal("§c[Cosmonautics] Failed to spawn ship: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static int executeAdminDrive(CommandSourceStack source, int tier) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         if (!dev.devce.rocketnautics.compat.transit.TransitCompat.isActive()) {
-            source.sendFailure(Component.literal("§c[Cosmonautics] Astra Transit is inactive (requires Ad Astra + AeroPortals)."));
+            source.sendFailure(Component.literal("§c[Cosmonautics] Astra Transit is inactive (requires Ad Astra and Dimensional Sable)."));
             return 0;
         }
         if (!dev.devce.rocketnautics.compat.transit.TransitCompat.openAdminDrive(player, tier)) {
@@ -349,10 +441,10 @@ public final class CosmonauticsCommand {
 
     private static int executeGiveCartridge(CommandSourceStack source, String id) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        if (id == null || id.isEmpty()) {
+        if (id == null || id.isBlank()) {
             id = "default";
         }
-        dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager.getCartridgeDir(id);
+        id = id.replaceAll("[^a-zA-Z0-9_-]", "_");
 
         net.minecraft.world.item.ItemStack cartridge = new net.minecraft.world.item.ItemStack(dev.devce.rocketnautics.registry.RocketItems.MFD_CARTRIDGE.get());
         dev.devce.rocketnautics.content.blocks.mfd.cartridge.MFDCartridgeItem.setCartridgeId(cartridge, id);
@@ -650,7 +742,8 @@ public final class CosmonauticsCommand {
         ServerSubLevel ship = findTargetShip(source, player);
         if (ship != null) {
             Set<FluidTankBlockEntity> tanks = findShipFluidTanks(ship);
-            double totalMass = ship.getMassTracker().getMass();
+            var massTracker = ship.getMassTracker();
+            double totalMass = massTracker != null ? massTracker.getMass() : 0.0;
             double fuelMass = dev.devce.rocketnautics.content.physics.SubLevelFuelMassTracker.getTotalFuelMass(ship);
             double dryMass = Math.max(0.0, totalMass - fuelMass);
 
@@ -735,6 +828,39 @@ public final class CosmonauticsCommand {
         source.sendSuccess(() -> Component.literal(
                 String.format(Locale.ROOT, "§6[Cosmonautics] §aTriggered visual explosion (power: §e%.1f§a, distance: §e%.1f§a blocks) at §b[%.1f, %.1f, %.1f]§a.",
                         power, eye.distanceTo(hitPos), hitPos.x, hitPos.y, hitPos.z)), true);
+        return 1;
+    }
+
+    private static int executeStatus(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        var server = source.getServer();
+        int totalShips = 0;
+        for (ServerLevel sl : server.getAllLevels()) {
+            var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(sl);
+            if (container != null) {
+                totalShips += container.getAllSubLevels().size();
+            }
+        }
+        boolean transitActive = dev.devce.rocketnautics.compat.transit.TransitCompat.isActive();
+        boolean lifeSupport = dev.devce.rocketnautics.compat.transit.TransitCompat.isLifeSupportActive();
+        boolean rcsFuel = RocketConfig.SERVER.rcsRequiresPropellant.getAsBoolean();
+        boolean tankPressure = RocketConfig.SERVER.tankPressureEnabled.getAsBoolean();
+        boolean fuelMass = RocketConfig.SERVER.fuelMassEnabled.getAsBoolean();
+
+        final int ships = totalShips;
+        source.sendSuccess(() -> Component.literal(
+                String.format(Locale.ROOT,
+                        "§6[Cosmonautics Status]\n"
+                                + "§7Active Ships: §b%d\n"
+                                + "§7Ad Astra Transit: %s §7| Life Support: %s\n"
+                                + "§7RCS Propellant: %s §7| Tank Pressure: %s §7| Fuel Mass: %s",
+                        ships,
+                        transitActive ? "§aENABLED" : "§eSTANDALONE",
+                        lifeSupport ? "§aACTIVE" : "§7OFF",
+                        rcsFuel ? "§aREQUIRED" : "§eFREE",
+                        tankPressure ? "§aON" : "§7OFF",
+                        fuelMass ? "§aON" : "§7OFF"
+                )), false);
         return 1;
     }
 }

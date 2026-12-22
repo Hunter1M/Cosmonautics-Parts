@@ -12,12 +12,14 @@ public record SputnikOpenClientPayload(BlockPos pos, int sputnikId, byte[] graph
     public static final Type<SputnikOpenClientPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(RocketNautics.MODID, "sputnik_open_client"));
 
+    public static final int MAX_BYTES = 256 * 1024;
+
     public static final StreamCodec<FriendlyByteBuf, SputnikOpenClientPayload> CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC,
             SputnikOpenClientPayload::pos,
             ByteBufCodecs.VAR_INT,
             SputnikOpenClientPayload::sputnikId,
-            ByteBufCodecs.BYTE_ARRAY,
+            ByteBufCodecs.byteArray(MAX_BYTES),
             SputnikOpenClientPayload::graphBytes,
             SputnikOpenClientPayload::new
     );

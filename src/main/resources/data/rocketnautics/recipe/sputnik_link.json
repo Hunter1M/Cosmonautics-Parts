@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " R ",
+    "BMB",
+    " T "
+  ],
+  "key": {
+    "R": {
+      "item": "create:redstone_link"
+    },
+    "B": {
+      "item": "create:brass_sheet"
+    },
+    "M": {
+      "item": "create:electron_tube"
+    },
+    "T": {
+      "item": "rocketnautics:titanium_sheet"
+    }
+  },
+  "result": {
+    "id": "rocketnautics:sputnik_link",
+    "count": 1
+  }
+}

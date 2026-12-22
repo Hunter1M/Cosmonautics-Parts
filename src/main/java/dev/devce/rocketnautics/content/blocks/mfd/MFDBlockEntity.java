@@ -23,7 +23,13 @@ public class MFDBlockEntity extends SmartBlockEntity {
 
     private int[] externalVideoBuffer = null;
     private boolean externalVideoActive = false;
+    private boolean videoDirty = false;
+    private long lastVideoSyncTick = -1L;
+    private boolean videoSyncPending = false;
+    private String cachedTexName = null;
     private int[] cabinLifeSupportState = null;
+    private int[] shipTransitState = null;
+    private int[] shipResourceState = null;
     private int cabinSyncCooldown = 0;
 
     public MFDBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -38,16 +44,45 @@ public class MFDBlockEntity extends SmartBlockEntity {
     public void tick() {
         super.tick();
         if (level == null || level.isClientSide) return;
-        if (!dev.devce.rocketnautics.compat.transit.TransitCompat.isLifeSupportActive()) return;
+        if (videoSyncPending && (lastVideoSyncTick < 0L || level.getGameTime() - lastVideoSyncTick >= 2L)) {
+            videoSyncPending = false;
+            lastVideoSyncTick = level.getGameTime();
+            notifyUpdate();
+        }
+        boolean lsActive = dev.devce.rocketnautics.compat.transit.TransitCompat.isLifeSupportActive();
+        boolean transitActive = dev.devce.rocketnautics.compat.transit.TransitCompat.isActive();
 
         if (++cabinSyncCooldown >= 20) {
             cabinSyncCooldown = 0;
             var sub = dev.ryanhcode.sable.Sable.HELPER.getContaining(level, worldPosition);
-            int[] next = sub instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSub
-                    ? dev.devce.rocketnautics.compat.transit.TransitCompat.getLifeSupportMfdState(serverSub, worldPosition)
+            boolean changed = false;
+            if (lsActive) {
+                int[] next = sub instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSub
+                        ? dev.devce.rocketnautics.compat.transit.TransitCompat.getLifeSupportMfdState(serverSub, worldPosition)
+                        : null;
+                if (!java.util.Arrays.equals(this.cabinLifeSupportState, next)) {
+                    this.cabinLifeSupportState = next;
+                    changed = true;
+                }
+            }
+            if (transitActive) {
+                int[] nextTransit = sub instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSub
+                        ? dev.devce.rocketnautics.compat.transit.TransitCompat.getShipTransitMfdState(serverSub)
+                        : null;
+                if (!java.util.Arrays.equals(this.shipTransitState, nextTransit)) {
+                    this.shipTransitState = nextTransit;
+                    changed = true;
+                }
+            }
+            int[] nextResources = sub instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel serverSub
+                    ? dev.devce.rocketnautics.content.physics.ShipResourceScanner.scan(serverSub).toMfdArray()
                     : null;
-            if (!java.util.Arrays.equals(this.cabinLifeSupportState, next)) {
-                this.cabinLifeSupportState = next;
+            if (!java.util.Arrays.equals(this.shipResourceState, nextResources)) {
+                this.shipResourceState = nextResources;
+                changed = true;
+            }
+            if (changed) {
+                setChanged();
                 sendData();
             }
         }
@@ -55,6 +90,14 @@ public class MFDBlockEntity extends SmartBlockEntity {
 
     public int[] getCabinLifeSupportState() {
         return cabinLifeSupportState;
+    }
+
+    public int[] getShipTransitState() {
+        return shipTransitState;
+    }
+
+    public int[] getShipResourceState() {
+        return shipResourceState;
     }
 
     public MFDCanvas getCanvas() {
@@ -65,9 +108,22 @@ public class MFDBlockEntity extends SmartBlockEntity {
         return programIndex;
     }
 
+    public String getCachedTextureName() {
+        if (cachedTexName == null) {
+            String dimKey = level != null
+                    ? Integer.toHexString(level.dimension().location().hashCode())
+                    : "0";
+            cachedTexName = "mfd_" + dimKey + "_" + worldPosition.asLong();
+        }
+        return cachedTexName;
+    }
+
     public void setProgramIndex(int index) {
         this.programIndex = Math.floorMod(index, Math.max(1, MFDPrograms.getCount()));
-        sendData();
+        int videoIdx = MFDPrograms.findIndexByName("VIDEO");
+        if (videoIdx >= 0 && this.programIndex != videoIdx && this.externalVideoActive) {
+            this.externalVideoActive = false;
+        }
         notifyUpdate();
     }
 
@@ -107,7 +163,6 @@ public class MFDBlockEntity extends SmartBlockEntity {
         String id = MFDCartridgeItem.getCartridgeId(stack);
         this.activeCartridgeId = id != null ? id : "";
         this.activeCartridgeProgram = !this.activeCartridgeId.isEmpty() ? new CartridgeProgram(this.activeCartridgeId) : null;
-        sendData();
         notifyUpdate();
     }
 
@@ -119,7 +174,6 @@ public class MFDBlockEntity extends SmartBlockEntity {
         if (level != null && level.isClientSide) {
             dev.devce.rocketnautics.client.RocketClientHooks.stopMFDAudio(worldPosition);
         }
-        sendData();
         notifyUpdate();
         return ejected;
     }
@@ -133,14 +187,37 @@ public class MFDBlockEntity extends SmartBlockEntity {
     }
 
     public void setExternalVideoBuffer(int[] buffer) {
+        if (buffer == null) return;
         if (this.externalVideoBuffer == null || this.externalVideoBuffer.length != 64 * 64) {
             this.externalVideoBuffer = new int[64 * 64];
         }
-        System.arraycopy(buffer, 0, this.externalVideoBuffer, 0, Math.min(buffer.length, 64 * 64));
+        int copyLen = Math.min(buffer.length, 64 * 64);
+        System.arraycopy(buffer, 0, this.externalVideoBuffer, 0, copyLen);
+        if (copyLen < 64 * 64) {
+            java.util.Arrays.fill(this.externalVideoBuffer, copyLen, 64 * 64, 0);
+        }
         this.externalVideoActive = true;
-        setExternalVideoMode();
-        sendData();
-        notifyUpdate();
+        int idx = MFDPrograms.findIndexByName("VIDEO");
+        if (idx >= 0) {
+            this.programIndex = idx;
+        }
+        requestVideoSync();
+    }
+
+    private void requestVideoSync() {
+        if (level == null || level.isClientSide) {
+            notifyUpdate();
+            return;
+        }
+        long now = level.getGameTime();
+        if (lastVideoSyncTick < 0L || now - lastVideoSyncTick >= 2L) {
+            lastVideoSyncTick = now;
+            videoSyncPending = false;
+            notifyUpdate();
+        } else {
+            videoSyncPending = true;
+            setChanged();
+        }
     }
 
     public void setExternalPixel(int x, int y, int argb) {
@@ -148,95 +225,123 @@ public class MFDBlockEntity extends SmartBlockEntity {
             if (this.externalVideoBuffer == null) {
                 this.externalVideoBuffer = new int[64 * 64];
             }
-            this.externalVideoBuffer[y * 64 + x] = argb;
-            this.externalVideoActive = true;
+            if (this.externalVideoBuffer[y * 64 + x] != argb || !this.externalVideoActive) {
+                this.externalVideoBuffer[y * 64 + x] = argb;
+                this.externalVideoActive = true;
+                this.videoDirty = true;
+                requestVideoSync();
+            }
         }
     }
 
     public int getExternalPixel(int x, int y) {
         if (x >= 0 && x < 64 && y >= 0 && y < 64 && this.externalVideoBuffer != null) {
-            return this.externalVideoBuffer[y * 64 + x];
+            int idx = y * 64 + x;
+            if (idx < this.externalVideoBuffer.length) {
+                return this.externalVideoBuffer[idx];
+            }
         }
         return 0;
     }
 
     public void clearExternalVideo(int argb) {
-        if (this.externalVideoBuffer == null) {
+        if (this.externalVideoBuffer == null || this.externalVideoBuffer.length != 64 * 64) {
             this.externalVideoBuffer = new int[64 * 64];
         }
         java.util.Arrays.fill(this.externalVideoBuffer, argb);
         this.externalVideoActive = true;
+        this.videoDirty = true;
+        requestVideoSync();
     }
 
     public void drawExternalLine(int x0, int y0, int x1, int y1, int argb) {
-        int dx = Math.abs(x1 - x0);
-        int dy = Math.abs(y1 - y0);
-        int sx = x0 < x1 ? 1 : -1;
-        int sy = y0 < y1 ? 1 : -1;
-        int err = dx - dy;
+        long lx0 = Math.max(-64, Math.min(128, x0));
+        long ly0 = Math.max(-64, Math.min(128, y0));
+        long lx1 = Math.max(-64, Math.min(128, x1));
+        long ly1 = Math.max(-64, Math.min(128, y1));
+        long dx = Math.abs(lx1 - lx0);
+        long dy = Math.abs(ly1 - ly0);
+        long sx = lx0 < lx1 ? 1 : -1;
+        long sy = ly0 < ly1 ? 1 : -1;
+        long err = dx - dy;
 
-        while (true) {
-            setExternalPixel(x0, y0, argb);
-            if (x0 == x1 && y0 == y1) break;
-            int e2 = 2 * err;
+        int steps = 0;
+        while (steps++ < 512) {
+            setExternalPixel((int) lx0, (int) ly0, argb);
+            if (lx0 == lx1 && ly0 == ly1) break;
+            long e2 = 2L * err;
             if (e2 > -dy) {
                 err -= dy;
-                x0 += sx;
+                lx0 += sx;
             }
             if (e2 < dx) {
                 err += dx;
-                y0 += sy;
+                ly0 += sy;
             }
         }
     }
 
     public void drawExternalRect(int x, int y, int w, int h, int argb) {
-        for (int i = 0; i < w; i++) {
+        if (w <= 0 || h <= 0) return;
+        int cw = Math.min(w, 128);
+        int ch = Math.min(h, 128);
+        for (int i = 0; i < cw; i++) {
             setExternalPixel(x + i, y, argb);
-            setExternalPixel(x + i, y + h - 1, argb);
+            setExternalPixel(x + i, y + ch - 1, argb);
         }
-        for (int j = 0; j < h; j++) {
+        for (int j = 0; j < ch; j++) {
             setExternalPixel(x, y + j, argb);
-            setExternalPixel(x + w - 1, y + j, argb);
+            setExternalPixel(x + cw - 1, y + j, argb);
         }
     }
 
     public void fillExternalRect(int x, int y, int w, int h, int argb) {
-        for (int j = 0; j < h; j++) {
-            for (int i = 0; i < w; i++) {
-                setExternalPixel(x + i, y + j, argb);
+        if (w <= 0 || h <= 0) return;
+        int x0 = Math.max(0, x);
+        int y0 = Math.max(0, y);
+        int x1 = Math.min(64, (int) Math.min(64L, (long) x + w));
+        int y1 = Math.min(64, (int) Math.min(64L, (long) y + h));
+        for (int j = y0; j < y1; j++) {
+            for (int i = x0; i < x1; i++) {
+                setExternalPixel(i, j, argb);
             }
         }
     }
 
     public void drawExternalCircle(int cx, int cy, int r, int argb, boolean filled) {
-        int x = 0;
-        int y = r;
-        int d = 3 - 2 * r;
+        if (r < 0) return;
+        long lr = Math.min(r, 128);
+        long x = 0;
+        long y = lr;
+        long d = 3L - 2L * lr;
         while (x <= y) {
             if (filled) {
-                for (int xi = cx - x; xi <= cx + x; xi++) {
-                    setExternalPixel(xi, cy + y, argb);
-                    setExternalPixel(xi, cy - y, argb);
+                int xStart = Math.max(0, (int) (cx - x));
+                int xEnd = Math.min(63, (int) (cx + x));
+                for (int xi = xStart; xi <= xEnd; xi++) {
+                    setExternalPixel(xi, (int) (cy + y), argb);
+                    setExternalPixel(xi, (int) (cy - y), argb);
                 }
-                for (int xi = cx - y; xi <= cx + y; xi++) {
-                    setExternalPixel(xi, cy + x, argb);
-                    setExternalPixel(xi, cy - x, argb);
+                int xStart2 = Math.max(0, (int) (cx - y));
+                int xEnd2 = Math.min(63, (int) (cx + y));
+                for (int xi = xStart2; xi <= xEnd2; xi++) {
+                    setExternalPixel(xi, (int) (cy + x), argb);
+                    setExternalPixel(xi, (int) (cy - x), argb);
                 }
             } else {
-                setExternalPixel(cx + x, cy + y, argb);
-                setExternalPixel(cx - x, cy + y, argb);
-                setExternalPixel(cx + x, cy - y, argb);
-                setExternalPixel(cx - x, cy - y, argb);
-                setExternalPixel(cx + y, cy + x, argb);
-                setExternalPixel(cx - y, cy + x, argb);
-                setExternalPixel(cx + y, cy - x, argb);
-                setExternalPixel(cx - y, cy - x, argb);
+                setExternalPixel((int) (cx + x), (int) (cy + y), argb);
+                setExternalPixel((int) (cx - x), (int) (cy + y), argb);
+                setExternalPixel((int) (cx + x), (int) (cy - y), argb);
+                setExternalPixel((int) (cx - x), (int) (cy - y), argb);
+                setExternalPixel((int) (cx + y), (int) (cy + x), argb);
+                setExternalPixel((int) (cx - y), (int) (cy + x), argb);
+                setExternalPixel((int) (cx + y), (int) (cy - x), argb);
+                setExternalPixel((int) (cx - y), (int) (cy - x), argb);
             }
             if (d < 0) {
-                d += 4 * x + 6;
+                d += 4L * x + 6L;
             } else {
-                d += 4 * (x - y) + 10;
+                d += 4L * (x - y) + 10L;
                 y--;
             }
             x++;
@@ -264,10 +369,16 @@ public class MFDBlockEntity extends SmartBlockEntity {
     }
 
     public void flushExternalVideo() {
+        if (this.externalVideoBuffer == null || (!this.externalVideoActive && !this.videoDirty)) {
+            return;
+        }
         this.externalVideoActive = true;
-        setExternalVideoMode();
-        sendData();
-        notifyUpdate();
+        this.videoDirty = false;
+        int idx = MFDPrograms.findIndexByName("VIDEO");
+        if (idx >= 0) {
+            this.programIndex = idx;
+        }
+        requestVideoSync();
     }
 
     public void setExternalVideoMode() {
@@ -283,13 +394,11 @@ public class MFDBlockEntity extends SmartBlockEntity {
     }
 
     public void render(float partialTicks) {
-        if (hasCartridge()) {
-            if (activeCartridgeId != null && !activeCartridgeId.isEmpty()) {
-                if (activeCartridgeProgram == null || !activeCartridgeId.equals(activeCartridgeProgram.getName().replace("Cartridge: ", ""))) {
-                    activeCartridgeProgram = new CartridgeProgram(activeCartridgeId);
-                }
-                activeCartridgeProgram.render(canvas, this, partialTicks);
+        if (!(isExternalVideoMode() && hasExternalVideo()) && activeCartridgeId != null && !activeCartridgeId.isEmpty()) {
+            if (activeCartridgeProgram == null || !activeCartridgeId.equals(activeCartridgeProgram.getCartridgeId())) {
+                activeCartridgeProgram = new CartridgeProgram(activeCartridgeId);
             }
+            activeCartridgeProgram.render(canvas, this, partialTicks);
         } else {
             MFDProgram program = MFDPrograms.get(programIndex);
             if (program != null) {
@@ -313,12 +422,18 @@ public class MFDBlockEntity extends SmartBlockEntity {
         if (cabinLifeSupportState != null) {
             tag.putIntArray("CabinLifeSupport", cabinLifeSupportState);
         }
+        if (shipTransitState != null) {
+            tag.putIntArray("ShipTransit", shipTransitState);
+        }
+        if (shipResourceState != null) {
+            tag.putIntArray("ShipResources", shipResourceState);
+        }
     }
 
     @Override
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
-        this.programIndex = tag.getInt("ProgramIndex");
+        this.programIndex = Math.floorMod(tag.getInt("ProgramIndex"), Math.max(1, MFDPrograms.getCount()));
         this.activeCartridgeId = tag.getString("CartridgeId");
         if (tag.contains("Cartridge")) {
             this.insertedCartridge = ItemStack.parseOptional(registries, tag.getCompound("Cartridge"));
@@ -326,27 +441,66 @@ public class MFDBlockEntity extends SmartBlockEntity {
             this.insertedCartridge = ItemStack.EMPTY;
         }
         if (!activeCartridgeId.isEmpty()) {
-            this.activeCartridgeProgram = new CartridgeProgram(activeCartridgeId);
+            if (this.activeCartridgeProgram == null || !activeCartridgeId.equals(this.activeCartridgeProgram.getCartridgeId())) {
+                this.activeCartridgeProgram = new CartridgeProgram(activeCartridgeId);
+            }
         } else {
             this.activeCartridgeProgram = null;
         }
         this.externalVideoActive = tag.getBoolean("VideoActive");
-        if (tag.contains("VideoBuffer")) {
-            this.externalVideoBuffer = tag.getIntArray("VideoBuffer");
+        if (this.externalVideoActive && tag.contains("VideoBuffer")) {
+            int[] raw = tag.getIntArray("VideoBuffer");
+            if (this.externalVideoBuffer == null || this.externalVideoBuffer.length != 64 * 64) {
+                this.externalVideoBuffer = new int[64 * 64];
+            }
+            java.util.Arrays.fill(this.externalVideoBuffer, 0);
+            System.arraycopy(raw, 0, this.externalVideoBuffer, 0, Math.min(raw.length, 64 * 64));
+        } else {
+            this.externalVideoActive = false;
+            this.externalVideoBuffer = null;
         }
         if (tag.contains("CabinLifeSupport")) {
-            this.cabinLifeSupportState = tag.getIntArray("CabinLifeSupport");
+            int[] arr = tag.getIntArray("CabinLifeSupport");
+            this.cabinLifeSupportState = arr.length <= 32 ? arr : java.util.Arrays.copyOf(arr, 32);
         } else {
             this.cabinLifeSupportState = null;
+        }
+        if (tag.contains("ShipTransit")) {
+            int[] arr = tag.getIntArray("ShipTransit");
+            this.shipTransitState = arr.length <= 32 ? arr : java.util.Arrays.copyOf(arr, 32);
+        } else {
+            this.shipTransitState = null;
+        }
+        if (tag.contains("ShipResources")) {
+            int[] arr = tag.getIntArray("ShipResources");
+            this.shipResourceState = arr.length <= 32 ? arr : java.util.Arrays.copyOf(arr, 32);
+        } else {
+            this.shipResourceState = null;
+        }
+    }
+
+    private void releaseClientResources() {
+        if (level != null && level.isClientSide) {
+            dev.devce.rocketnautics.client.RocketClientHooks.closeMFDCanvas(canvas);
+            dev.devce.rocketnautics.client.RocketClientHooks.stopMFDAudio(worldPosition);
         }
     }
 
     @Override
     public void destroy() {
         super.destroy();
-        if (level != null && level.isClientSide) {
-            dev.devce.rocketnautics.client.RocketClientHooks.closeMFDCanvas(canvas);
-            dev.devce.rocketnautics.client.RocketClientHooks.stopMFDAudio(worldPosition);
-        }
+        releaseClientResources();
+    }
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
+        releaseClientResources();
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        super.onChunkUnloaded();
+        releaseClientResources();
     }
 }

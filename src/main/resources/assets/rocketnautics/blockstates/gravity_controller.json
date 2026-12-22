@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "rocketnautics:block/gravity_controller"
+    }
+  }
+}

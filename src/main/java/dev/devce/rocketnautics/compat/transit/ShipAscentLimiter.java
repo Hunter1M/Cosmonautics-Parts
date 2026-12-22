@@ -1,6 +1,6 @@
 package dev.devce.rocketnautics.compat.transit;
 
-import com.breakinblocks.aeroportals.portal.PortalTeleport;
+import dev.egg.dimensionalsable.SubLevelWarper;
 import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
@@ -45,7 +45,7 @@ final class ShipAscentLimiter {
                      if (Double.isFinite(velocity.y)
                         && velocity.y > cap
                         && ship.logicalPose().position().y() + velocity.y * step >= start) {
-                        for (ServerSubLevel member : PortalTeleport.transferGroup(system.getLevel(), ship)) {
+                        for (ServerSubLevel member : SubLevelWarper.getSubLevelGroup(ship)) {
                            if (!member.isRemoved() && processed.add(member.getUniqueId())) {
                               handle = system.getPhysicsHandle(member);
                               if (handle != null && handle.isValid()) {

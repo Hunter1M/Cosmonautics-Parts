@@ -2,6 +2,18 @@
   "values": [
     "minecraft:water",
     {
+      "id": "ad_astra:oxygen",
+      "required": false
+    },
+    {
+      "id": "#ad_astra:oxygen",
+      "required": false
+    },
+    {
+      "id": "#c:oxygen",
+      "required": false
+    },
+    {
       "id": "#c:air",
       "required": false
     }

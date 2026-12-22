@@ -12,13 +12,15 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @EventBusSubscriber(modid = RocketNautics.MODID, value = Dist.CLIENT)
 public class MFDInputManager {
 
-    private static final Set<String> ACTIVE_KEYS = ConcurrentHashMap.newKeySet();
+    private static final Map<String, Set<Integer>> ACTIVE_KEYS = new ConcurrentHashMap<>();
     private static BlockPos activeFocusPos = null;
 
     public static void setFocusedPos(BlockPos pos) {
@@ -37,22 +39,31 @@ public class MFDInputManager {
     }
 
     public static void onKeyDown(int keyCode, int scanCode) {
-        String keyName = getKeyName(keyCode);
+        String keyName = getKeyName(keyCode, scanCode);
         if (keyName != null) {
-            ACTIVE_KEYS.add(keyName.toLowerCase());
+            ACTIVE_KEYS.computeIfAbsent(keyName.toLowerCase(Locale.ROOT), ignored -> ConcurrentHashMap.newKeySet()).add(keyCode);
         }
     }
 
     public static void onKeyUp(int keyCode, int scanCode) {
-        String keyName = getKeyName(keyCode);
+        String keyName = getKeyName(keyCode, scanCode);
         if (keyName != null) {
-            ACTIVE_KEYS.remove(keyName.toLowerCase());
+            String lower = keyName.toLowerCase(Locale.ROOT);
+            ACTIVE_KEYS.computeIfPresent(lower, (k, codes) -> {
+                codes.remove(keyCode);
+                return codes.isEmpty() ? null : codes;
+            });
         }
     }
 
     public static boolean isKeyDown(String key) {
         if (key == null) return false;
-        return ACTIVE_KEYS.contains(key.toLowerCase());
+        Set<Integer> codes = ACTIVE_KEYS.get(key.toLowerCase(Locale.ROOT));
+        return codes != null && !codes.isEmpty();
+    }
+
+    public static void clearKeys() {
+        ACTIVE_KEYS.clear();
     }
 
     public static void clear() {
@@ -71,6 +82,10 @@ public class MFDInputManager {
     }
 
     public static String getKeyName(int keyCode) {
+        return getKeyName(keyCode, 0);
+    }
+
+    public static String getKeyName(int keyCode, int scanCode) {
         return switch (keyCode) {
             case GLFW.GLFW_KEY_W -> "w";
             case GLFW.GLFW_KEY_A -> "a";
@@ -80,7 +95,7 @@ public class MFDInputManager {
             case GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_RIGHT_SHIFT -> "shift";
             case GLFW.GLFW_KEY_LEFT_CONTROL, GLFW.GLFW_KEY_RIGHT_CONTROL -> "ctrl";
             case GLFW.GLFW_KEY_LEFT_ALT, GLFW.GLFW_KEY_RIGHT_ALT -> "alt";
-            case GLFW.GLFW_KEY_ENTER -> "enter";
+            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> "enter";
             case GLFW.GLFW_KEY_TAB -> "tab";
             case GLFW.GLFW_KEY_BACKSPACE -> "backspace";
             case GLFW.GLFW_KEY_UP -> "up";
@@ -106,7 +121,7 @@ public class MFDInputManager {
             case GLFW.GLFW_KEY_8 -> "8";
             case GLFW.GLFW_KEY_9 -> "9";
             default -> {
-                String str = GLFW.glfwGetKeyName(keyCode, 0);
+                String str = GLFW.glfwGetKeyName(keyCode, scanCode);
                 yield str != null ? str : "key_" + keyCode;
             }
         };

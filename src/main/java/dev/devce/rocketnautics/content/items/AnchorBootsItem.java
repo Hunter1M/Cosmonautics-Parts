@@ -2,7 +2,6 @@ package dev.devce.rocketnautics.content.items;
 
 import com.simibubi.create.content.equipment.armor.DivingBootsItem;
 import dev.ryanhcode.sable.Sable;
-import net.createmod.catnip.nbt.NBTHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
@@ -26,8 +25,13 @@ public class AnchorBootsItem extends DivingBootsItem {
         if (!anchorAffects(entity))
             return;
 
+        BlockPos supportingPos = entity.getBlockPosBelowThatAffectsMyMovement();
+        if (entity.level().getBlockState(supportingPos).isAir())
+            return;
+        double gravity = dev.devce.rocketnautics.compat.transit.TransitCompat.getGravityAcceleration(entity.level(), supportingPos);
+        double extraPull = Math.clamp(0.08 - (gravity / 9.807) * 0.06, 0.02, 0.08);
         Vec3 motion = entity.getDeltaMovement();
-        entity.setDeltaMovement(motion.add(0, -0.05, 0));
+        entity.setDeltaMovement(motion.add(0, -extraPull, 0));
     }
 
     public static boolean isWornBy(Entity entity) {
@@ -47,12 +51,9 @@ public class AnchorBootsItem extends DivingBootsItem {
 
     protected static boolean anchorAffects(LivingEntity entity) {
         if (!isWornBy(entity)) {
-            entity.getPersistentData()
-                    .remove("HeavierBoots");
             return false;
         }
 
-        NBTHelper.putMarker(entity.getPersistentData(), "HeavierBoots");
         BlockPos supportingPos = entity.getBlockPosBelowThatAffectsMyMovement();
         if (entity.level().getBlockState(supportingPos).isAir())
             return false;

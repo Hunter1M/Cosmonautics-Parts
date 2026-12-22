@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "TTT",
+    "RER",
+    "CCC"
+  ],
+  "key": {
+    "T": {
+      "item": "rocketnautics:titanium_nugget"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    },
+    "C": {
+      "item": "minecraft:iron_nugget"
+    }
+  },
+  "result": {
+    "id": "rocketnautics:mfd_cartridge",
+    "count": 1
+  }
+}

@@ -22,6 +22,12 @@ public class SputnikImGuiScreen extends Screen {
         this.pos = pos;
         this.sputnikId = sputnikId;
         this.graph = graph != null ? graph : SputnikGraph.createDefault();
+        SputnikNodeGraphPanel.resetSession();
+    }
+
+    @Override
+    protected void init() {
+        super.init();
     }
 
     public BlockPos getPos() {
@@ -62,14 +68,24 @@ public class SputnikImGuiScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (pos != null && graph != null) {
-            byte[] bytes = SputnikStorageManager.serializeToGzip(graph);
-            PacketDistributor.sendToServer(new SputnikSaveGraphPayload(pos, sputnikId, bytes));
+        if (SputnikNodeGraphPanel.isDirty() && pos != null && graph != null) {
+            SputnikNodeGraphPanel.saveGraphToServer(graph, sputnikId, pos);
         }
         if (SputnikCustomTheme.get().isDirty()) {
             SputnikCustomTheme.get().saveToFile();
         }
+        if (ImGuiManager.hasInstance()) {
+            ImGuiManager.getInstance().restoreDefaultTheme();
+        }
         super.onClose();
+    }
+
+    @Override
+    public void removed() {
+        if (ImGuiManager.hasInstance()) {
+            ImGuiManager.getInstance().restoreDefaultTheme();
+        }
+        super.removed();
     }
 
     @Override
@@ -110,7 +126,17 @@ public class SputnikImGuiScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        boolean imguiActive = ImGuiManager.getInstance().isActive();
+        boolean popupOpen = imguiActive && imgui.ImGui.isPopupOpen("", imgui.flag.ImGuiPopupFlags.AnyPopupId);
+        boolean wantTextInput = imguiActive && imgui.ImGui.getIO().getWantTextInput();
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (popupOpen || wantTextInput) {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc.getWindow() != null) {
+                    ImGuiManager.getInstance().onKey(mc.getWindow().getWindow(), keyCode, scanCode, GLFW.GLFW_PRESS, modifiers);
+                }
+                return true;
+            }
             this.onClose();
             return true;
         }
@@ -118,18 +144,15 @@ public class SputnikImGuiScreen extends Screen {
         boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 || hasShiftDown();
         boolean ctrl = (modifiers & GLFW.GLFW_MOD_CONTROL) != 0 || hasControlDown();
 
-        if (shift && keyCode == GLFW.GLFW_KEY_D) {
-            SputnikNodeGraphPanel.duplicateSelected(graph);
-            return true;
-        }
-
-        if (ctrl && keyCode == GLFW.GLFW_KEY_S) {
-            SputnikNodeGraphPanel.saveGraphToServer(graph, sputnikId, pos);
-            return true;
-        }
-
-        boolean wantTextInput = ImGuiManager.getInstance().isActive() && imgui.ImGui.getIO().getWantTextInput();
         if (!wantTextInput) {
+            if (shift && keyCode == GLFW.GLFW_KEY_D) {
+                SputnikNodeGraphPanel.duplicateSelected(graph);
+                return true;
+            }
+            if (ctrl && keyCode == GLFW.GLFW_KEY_S) {
+                SputnikNodeGraphPanel.saveGraphToServer(graph, sputnikId, pos);
+                return true;
+            }
             if (keyCode == GLFW.GLFW_KEY_X || keyCode == GLFW.GLFW_KEY_DELETE) {
                 SputnikNodeGraphPanel.deleteSelected(graph);
                 return true;

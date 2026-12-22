@@ -118,7 +118,22 @@ public class CopperWireBlock extends Block implements IBE<CopperWireBlockEntity>
             return energyStorage != null;
         }
 
-        return false;
+        // Fallback during worldgen / schematic placement when LevelAccessor is not a full Level
+        Block b = neighborState.getBlock();
+        return b instanceof dev.devce.rocketnautics.content.blocks.energy_tank.EnergyTankBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.solar.SolarPanelBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.ion.IonEngineBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.gyrodyne.GyrodyneBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.SputnikBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldProjectorBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.laser_drill.OrbitalLaserDrillBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.railgun.CargoRailgunBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.gravity.GravityControllerBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.microwave.MicrowaveTransmitterBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.microwave.MicrowaveReceiverBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.rcs_tank.RCSTankBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.charge_pad.GasChargePadBlock
+                || b instanceof dev.devce.rocketnautics.content.blocks.umbilical.FuelingUmbilicalBlock;
     }
 
     @Nullable

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "Q": {
+      "item": "minecraft:quartz"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    },
+    "C": {
+      "item": "rocketnautics:energy_tank"
+    }
+  },
+  "pattern": [
+    "TQT",
+    "QEQ",
+    "TCT"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:forcefield_projector"
+  }
+}

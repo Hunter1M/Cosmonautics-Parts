@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "M": {
+      "item": "rocketnautics:mfd"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    }
+  },
+  "pattern": [
+    "TMT",
+    "RER",
+    "TTT"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:monitoring_station"
+  }
+}

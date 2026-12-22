@@ -31,16 +31,14 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
     public boolean hasPipes = false;
     public int pipeType = 0; // 0 = Closed, 1 = Open, 2 = Full-flow, 3 = Expander
     public int nozzleType = 0; // 0 = None, 1 = Copper, 2 = Titanium
-    public int inputs = 1;
 
-    public final FluidTank tank1 = new FluidTank(1000,
-            stack -> this.isRocketFuel(stack) || this.isOxidizer(stack));
-    public final FluidTank tank2 = new FluidTank(1000,
-            stack -> this.isRocketFuel(stack) || this.isOxidizer(stack));
+    // Tank 1 is strictly fuel, Tank 2 is strictly oxidizer to prevent propellant deadlock
+    public final FluidTank tank1 = new FluidTank(1000, this::isRocketFuel);
+    public final FluidTank tank2 = new FluidTank(1000, this::isOxidizer);
 
+    private boolean computerEnabled = true;
     public boolean isThrusting = false;
-    public boolean lastThrusting = false;
-    public int thrustTicks = 0;
+    private boolean lastThrusting = false;
     public ThrustBehaviour thrust;
 
     public final IFluidHandler combinedFluidHandler = new IFluidHandler() {
@@ -51,25 +49,33 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
 
         @Override
         public @NotNull FluidStack getFluidInTank(int tank) {
-            return tank == 0 ? tank1.getFluid() : tank2.getFluid();
+            if (tank == 0) return tank1.getFluid();
+            if (tank == 1) return tank2.getFluid();
+            return FluidStack.EMPTY;
         }
 
         @Override
         public int getTankCapacity(int tank) {
-            return 1000;
+            return (tank == 0 || tank == 1) ? 1000 : 0;
         }
 
         @Override
         public boolean isFluidValid(int tank, @NotNull FluidStack stack) {
-            return tank == 0 ? tank1.isFluidValid(stack) : tank2.isFluidValid(stack);
+            if (tank == 0) return tank1.isFluidValid(stack);
+            if (tank == 1) return tank2.isFluidValid(stack);
+            return false;
         }
 
         @Override
         public int fill(FluidStack resource, FluidAction action) {
-            int filled = tank1.fill(resource, action);
-            if (filled > 0)
-                return filled;
-            return tank2.fill(resource, action);
+            if (resource.isEmpty()) return 0;
+            if (isRocketFuel(resource)) {
+                return tank1.fill(resource, action);
+            }
+            if (isOxidizer(resource)) {
+                return tank2.fill(resource, action);
+            }
+            return 0;
         }
 
         @Override
@@ -135,15 +141,35 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
         return isThrusting;
     }
 
+    private int ensureThrustLimitRange() {
+        int targetMax = Math.max(1, (int) (200 * getThrustModifier()));
+        if (thrustLimit != null) {
+            thrustLimit.between(0, targetMax);
+        }
+        return targetMax;
+    }
+
     @Override
     public void setActive(boolean active) {
+        this.computerEnabled = active;
+        if (active && thrustLimit != null && thrustLimit.getValue() <= 0) {
+            int targetMax = ensureThrustLimitRange();
+            thrustLimit.setValue(targetMax);
+        }
+        setChanged();
+        sendData();
     }
 
     @Override
     public void setThrottle(float throttle) {
-        if (thrustLimit != null) {
-            int targetMax = (int) (200 * getThrustModifier());
-            thrustLimit.setValue((int) (throttle * targetMax));
+        if (thrustLimit != null && Float.isFinite(throttle)) {
+            int targetMax = ensureThrustLimitRange();
+            float c = Math.clamp(throttle, 0.0f, 1.0f);
+            int clamped = c > 0.0f ? Math.max(1, Math.min(targetMax, Math.round(c * targetMax))) : 0;
+            thrustLimit.setValue(clamped);
+            this.computerEnabled = clamped > 0;
+            setChanged();
+            sendData();
         }
     }
 
@@ -153,7 +179,31 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
 
     @Override
     public float getFlow() {
-        return isThrusting ? 1.0f : 0.0f;
+        if (!isThrusting || thrustLimit == null) return 0.0f;
+        float maxLimit = 200.0f * getThrustModifier();
+        return maxLimit > 0 ? Math.clamp(thrustLimit.getValue() / maxLimit, 0.0f, 1.0f) : 0.0f;
+    }
+
+    @Override
+    public double readValue(String key) {
+        if ("active".equals(key) || "ignition".equals(key)) return isActive() ? 1.0 : 0.0;
+        if ("thrust".equals(key)) return isThrusting && thrustLimit != null ? thrustLimit.getValue() * 50.0 : 0.0;
+        if ("throttle".equals(key)) return getFlow();
+        return 0;
+    }
+
+    @Override
+    public void writeValue(String key, double value) {
+        if (!Double.isFinite(value)) return;
+        if ("ignition".equals(key) || "active".equals(key)) {
+            setActive(value > 0.5);
+        } else if ("throttle".equals(key)) {
+            setThrottle((float) value);
+        } else if ("thrust".equals(key)) {
+            setActive(value > 0);
+            float maxN = 200.0f * getThrustModifier() * 50.0f;
+            setThrottle(maxN > 0 ? (float) (value / maxN) : 0.0f);
+        }
     }
 
     @Override
@@ -172,9 +222,11 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
     public void onLoad() {
         super.onLoad();
         if (level != null && !level.isClientSide) {
-            if (peripheralId == -1) {
+            if (peripheralId <= 0) {
                 peripheralId = dev.devce.rocketnautics.api.peripherals.EngineIdManager.getNextPeripheralId(level);
                 notifyUpdate();
+            } else {
+                dev.devce.rocketnautics.api.peripherals.EngineIdManager.observePeripheralId(level, peripheralId);
             }
             dev.devce.rocketnautics.api.peripherals.PeripheralRegistry.register(level, this);
         }
@@ -262,101 +314,69 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
 
         if (hasPipesInWorld) {
             be.pipeType = level.getBlockState(pipePos).getValue(EnginePipesBlock.PIPE_TYPE);
+        } else {
+            be.pipeType = 0;
         }
 
         if (!level.isClientSide) {
+            boolean tankChanged = false;
             Direction[] horizontalDirs = new Direction[] { Direction.NORTH, Direction.SOUTH, Direction.EAST,
                     Direction.WEST };
             for (Direction d : horizontalDirs) {
                 if (d.getAxis() == facing.getAxis())
                     continue;
                 BlockPos neighborPos = pos.relative(d);
+                if (!level.isLoaded(neighborPos)) continue;
                 if (level.getBlockEntity(neighborPos) instanceof ThrusterMountBlockEntity neighbor) {
                     if (neighbor.getBlockState().getValue(ThrusterMountBlock.FACING) == facing) {
-                        FluidStack ourFluid1 = be.tank1.getFluid();
-                        if (!ourFluid1.isEmpty()) {
-                            FluidTank targetTank = null;
-                            if (neighbor.tank1.isEmpty()
-                                    || neighbor.tank1.getFluid().getFluid().isSame(ourFluid1.getFluid()))
-                                targetTank = neighbor.tank1;
-                            else if (neighbor.tank2.isEmpty()
-                                    || neighbor.tank2.getFluid().getFluid().isSame(ourFluid1.getFluid()))
-                                targetTank = neighbor.tank2;
-
-                            if (targetTank != null) {
-                                int total = be.tank1.getFluidAmount() + targetTank.getFluidAmount();
-                                int avg = total / 2;
-                                if (be.tank1.getFluidAmount() > avg + 1) {
-                                    int toMove = be.tank1.getFluidAmount() - avg;
-                                    FluidStack drained = be.tank1.drain(toMove, IFluidHandler.FluidAction.EXECUTE);
-                                    targetTank.fill(drained, IFluidHandler.FluidAction.EXECUTE);
-                                }
-                            }
-                        }
-                        FluidStack ourFluid2 = be.tank2.getFluid();
-                        if (!ourFluid2.isEmpty()) {
-                            FluidTank targetTank = null;
-                            if (neighbor.tank1.isEmpty()
-                                    || neighbor.tank1.getFluid().getFluid().isSame(ourFluid2.getFluid()))
-                                targetTank = neighbor.tank1;
-                            else if (neighbor.tank2.isEmpty()
-                                    || neighbor.tank2.getFluid().getFluid().isSame(ourFluid2.getFluid()))
-                                targetTank = neighbor.tank2;
-
-                            if (targetTank != null) {
-                                int total = be.tank2.getFluidAmount() + targetTank.getFluidAmount();
-                                int avg = total / 2;
-                                if (be.tank2.getFluidAmount() > avg + 1) {
-                                    int toMove = be.tank2.getFluidAmount() - avg;
-                                    FluidStack drained = be.tank2.drain(toMove, IFluidHandler.FluidAction.EXECUTE);
-                                    targetTank.fill(drained, IFluidHandler.FluidAction.EXECUTE);
-                                }
-                            }
-                        }
+                        tankChanged |= balanceTank(be.tank1, neighbor.tank1, neighbor);
+                        tankChanged |= balanceTank(be.tank2, neighbor.tank2, neighbor);
                     }
                 }
             }
 
-            boolean hasFuel = be.tank1.getFluid().is(RocketTags.FluidTags.ROCKET_FUEL.tag)
-                    || be.tank2.getFluid().is(RocketTags.FluidTags.ROCKET_FUEL.tag);
-            boolean hasOxidizer = be.tank1.getFluid().is(RocketTags.FluidTags.OXIDIZER.tag)
-                    || be.tank2.getFluid().is(RocketTags.FluidTags.OXIDIZER.tag);
-            FluidStack fuel = be.tank1.getFluid().is(RocketTags.FluidTags.ROCKET_FUEL.tag)
-                    ? be.tank1.getFluid()
-                    : be.tank2.getFluid();
+            boolean hasFuel = be.isRocketFuel(be.tank1.getFluid());
+            boolean hasOxidizer = be.isOxidizer(be.tank2.getFluid());
+            FluidStack fuel = be.tank1.getFluid();
 
             int targetMax = (int) (200 * be.getThrustModifier());
             if (be.thrustLimit != null) {
-                if (be.thrustLimit.getValue() > targetMax || (level.getGameTime() % 20 == 0)) {
+                if (be.thrustLimit.getValue() > targetMax) {
+                    be.thrustLimit.between(0, targetMax);
+                    be.thrustLimit.setValue(targetMax);
+                } else if (level.getGameTime() % 20 == 0) {
                     be.thrustLimit.between(0, targetMax);
                 }
             }
 
-            boolean canThrust = be.hasPipes && be.nozzleType > 0 && be.thrustLimit != null
-                    && be.thrustLimit.getValue() > 0 && ( hasFuel && hasOxidizer);
+            boolean canThrust = be.computerEnabled && be.hasPipes && be.nozzleType > 0 && be.thrustLimit != null
+                    && be.thrustLimit.getValue() > 0 && hasFuel && hasOxidizer;
 
             if (canThrust) {
                 float baseConsumption = 200.0f;
                 float maxLimit = 200 * be.getThrustModifier();
-                float throttle = maxLimit > 0 ? (be.thrustLimit.getValue() / maxLimit) : 0f;
+                float throttle = maxLimit > 0 ? Math.clamp(be.thrustLimit.getValue() / maxLimit, 0.0f, 1.0f) : 0f;
                 float fuelEfficiency = RocketFuelProperties.forFuel(fuel).consumptionMultiplier();
-                int consumption = (int) Math.ceil(baseConsumption * be.getEfficiencyModifier() * fuelEfficiency * throttle);
-                if (consumption < 1)
-                    consumption = 1;
+                int consumption = Math.max(1, (int) Math.ceil(baseConsumption * be.getEfficiencyModifier() * fuelEfficiency * throttle));
 
                 if (be.tank1.getFluidAmount() >= consumption && be.tank2.getFluidAmount() >= consumption) {
                     be.tank1.drain(consumption, IFluidHandler.FluidAction.EXECUTE);
                     be.tank2.drain(consumption, IFluidHandler.FluidAction.EXECUTE);
                     be.isThrusting = true;
-                    be.thrustTicks++;
+                    tankChanged = true;
                 } else {
                     be.isThrusting = false;
                 }
             } else {
                 be.isThrusting = false;
-                be.thrustTicks = 0;
             }
 
+            if (tankChanged) {
+                be.setChanged();
+                if (level.getGameTime() % 5 == 0) {
+                    be.sendData();
+                }
+            }
             if (be.lastThrusting != be.isThrusting) {
                 be.lastThrusting = be.isThrusting;
                 be.notifyUpdate();
@@ -376,11 +396,27 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
 
         be.thrust.update(
                 force,
-                be.isThrusting ? 1.0f : 0.0f,
+                be.getFlow(),
                 new Vec3(exhaustDir.getStepX(), exhaustDir.getStepY(), exhaustDir.getStepZ()),
                 be.isThrusting && be.nozzleType > 0);
 
         be.tick();
+    }
+
+    private static boolean balanceTank(FluidTank source, FluidTank target, ThrusterMountBlockEntity neighbor) {
+        FluidStack ourFluid = source.getFluid();
+        if (ourFluid.isEmpty()) return false;
+        if (!target.isEmpty() && !target.getFluid().getFluid().isSame(ourFluid.getFluid())) return false;
+        int total = source.getFluidAmount() + target.getFluidAmount();
+        int avg = total / 2;
+        if (source.getFluidAmount() <= avg + 1) return false;
+        int toMove = source.getFluidAmount() - avg;
+        int accepted = target.fill(source.drain(toMove, IFluidHandler.FluidAction.SIMULATE), IFluidHandler.FluidAction.SIMULATE);
+        if (accepted <= 0) return false;
+        FluidStack drained = source.drain(accepted, IFluidHandler.FluidAction.EXECUTE);
+        target.fill(drained, IFluidHandler.FluidAction.EXECUTE);
+        neighbor.setChanged();
+        return true;
     }
 
     @Override
@@ -396,6 +432,7 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
         tag.putInt("PipeType", pipeType);
         tag.putInt("NozzleType", nozzleType);
         tag.putBoolean("IsThrusting", isThrusting);
+        tag.putBoolean("ComputerEnabled", computerEnabled);
         tag.put("Tank1", tank1.writeToNBT(registries, new CompoundTag()));
         tag.put("Tank2", tank2.writeToNBT(registries, new CompoundTag()));
         tag.putInt("PeripheralId", peripheralId);
@@ -411,10 +448,19 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
         pipeType = tag.getInt("PipeType");
         nozzleType = tag.getInt("NozzleType");
         isThrusting = tag.getBoolean("IsThrusting");
+        computerEnabled = !tag.contains("ComputerEnabled") || tag.getBoolean("ComputerEnabled");
         if (tag.contains("Tank1"))
             tank1.readFromNBT(registries, tag.getCompound("Tank1"));
         if (tag.contains("Tank2"))
             tank2.readFromNBT(registries, tag.getCompound("Tank2"));
+        // Migrate legacy worlds where oxidizer was placed in tank1 or fuel in tank2
+        if ((isOxidizer(tank1.getFluid()) && (tank2.isEmpty() || isRocketFuel(tank2.getFluid())))
+                || (isRocketFuel(tank2.getFluid()) && tank1.isEmpty())) {
+            FluidStack old1 = tank1.getFluid().copy();
+            FluidStack old2 = tank2.getFluid().copy();
+            tank1.setFluid(old2);
+            tank2.setFluid(old1);
+        }
         if (tag.contains("PeripheralId")) {
             peripheralId = tag.getInt("PeripheralId");
         } else {
@@ -453,10 +499,10 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
             float totalThrust = thrustLimit != null ? (thrustLimit.getValue() * 0.05f) : (10.0f * getThrustModifier());
             FluidStack fuel = tank1.getFluid().is(RocketTags.FluidTags.ROCKET_FUEL.tag) ? tank1.getFluid() : tank2.getFluid();
             float consumptionMultiplier = getEfficiencyModifier() * RocketFuelProperties.forFuel(fuel).consumptionMultiplier();
-            tooltip.add(Component.literal("  Thrust: ").append(Component.literal(String.format("%.1f kN", totalThrust))
+            tooltip.add(Component.literal("  Thrust: ").append(Component.literal(String.format(java.util.Locale.ROOT, "%.1f kN", totalThrust))
                     .withStyle(net.minecraft.ChatFormatting.YELLOW)));
             tooltip.add(Component.literal("  Efficiency: ")
-                    .append(Component.literal(String.format("%.1f%%", 100.0f / consumptionMultiplier))
+                    .append(Component.literal(String.format(java.util.Locale.ROOT, "%.1f%%", 100.0f / consumptionMultiplier))
                             .withStyle(net.minecraft.ChatFormatting.AQUA)));
         }
 
@@ -467,7 +513,7 @@ public class ThrusterMountBlockEntity extends SmartBlockEntity
             if (nozzleBe instanceof EngineNozzleBlockEntity nozzle) {
                 if (nozzle.heat > 0.5f) {
                     tooltip.add(Component.literal("  Temperature: ")
-                            .append(Component.literal(String.format("%.0f°C", 200 + nozzle.heat * 800))
+                            .append(Component.literal(String.format(java.util.Locale.ROOT, "%.0f°C", 200 + nozzle.heat * 800))
                                     .withStyle(nozzle.heat > 1.2f ? net.minecraft.ChatFormatting.RED
                                             : net.minecraft.ChatFormatting.GOLD)));
                 }

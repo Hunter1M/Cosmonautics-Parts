@@ -84,7 +84,7 @@ public class TankExplosionCloudParticle extends NoRenderParticle {
         int PLUME_AGE = 5;
         if (this.age < PLUME_AGE) {
             float primaryScale = this.power * 2.0f;
-            int plumes = 20;
+            int plumes = 7;
             double velScale = this.power * 0.25 * (1.0 - (double) this.age / (double) PLUME_AGE);
             double displacementScale = this.power * 0.35;
             SpriteSet sprites = ExplosionSmokeParticle.getSprites();
@@ -120,8 +120,8 @@ public class TankExplosionCloudParticle extends NoRenderParticle {
             Vec3 next = trail.calculateDisplacement(this.age + 1);
             double velScale = 0.125;
             double displacementScale = 0.1;
-            for (int i = 0; i <= 2; ++i) {
-                Vec3 pos = origin.lerp(next, (double) i / 2.0).add(this.x, this.y, this.z);
+            for (int i = 0; i < 1; ++i) {
+                Vec3 pos = origin.lerp(next, 0.5).add(this.x, this.y, this.z);
                 double rx = pos.x + (this.random.nextDouble() - this.random.nextDouble()) * displacementScale;
                 double ry = pos.y + (this.random.nextDouble() - this.random.nextDouble()) * displacementScale;
                 double rz = pos.z + (this.random.nextDouble() - this.random.nextDouble()) * displacementScale;

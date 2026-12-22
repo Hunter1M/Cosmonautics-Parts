@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "render_type": "minecraft:cutout",
+  "model": "rocketnautics:models/block/obj/cargo_railgun.obj",
+  "flip_v": true,
+  "automatic_culling": false,
+  "textures": {
+    "particle": "rocketnautics:block/cargo_railgun"
+  }
+}

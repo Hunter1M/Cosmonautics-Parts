@@ -1,0 +1,28 @@
+{
+  "values": [
+    {
+      "id": "ad_astra:hydrogen",
+      "required": false
+    },
+    {
+      "id": "ad_astra:cryo_fuel",
+      "required": false
+    },
+    {
+      "id": "#ad_astra:hydrogen",
+      "required": false
+    },
+    {
+      "id": "#c:hydrogen",
+      "required": false
+    },
+    {
+      "id": "mekanism:hydrogen",
+      "required": false
+    },
+    {
+      "id": "electrodynamics:fluidhydrogen",
+      "required": false
+    }
+  ]
+}

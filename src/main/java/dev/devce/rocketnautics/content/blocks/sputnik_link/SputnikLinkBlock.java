@@ -95,7 +95,8 @@ public class SputnikLinkBlock extends DirectionalBlock implements IBE<SputnikLin
 
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
-        if (com.simibubi.create.AllItems.WRENCH.isIn(stack)) {
+        if (com.simibubi.create.AllItems.WRENCH.isIn(stack)
+                || stack.is(net.minecraft.tags.ItemTags.create(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("c", "tools/wrench")))) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         toggleMode(state, level, pos, player);
@@ -115,8 +116,13 @@ public class SputnikLinkBlock extends DirectionalBlock implements IBE<SputnikLin
             level.playSound(null, pos, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.4f, newState.getValue(RECEIVER) ? 0.7f : 0.5f);
 
             withBlockEntityDo(level, pos, be -> {
+                if (be.getLinkId() <= 0 && level.getServer() != null) {
+                    be.setLinkId(SputnikLinkManager.allocateId(level.getServer()));
+                }
                 boolean isReceiver = newState.getValue(RECEIVER);
-                SputnikLinkManager.updateMode(be.getLinkId(), isReceiver);
+                if (be.getLinkId() > 0) {
+                    SputnikLinkManager.updateMode(be.getLinkId(), isReceiver);
+                }
 
                 Component modeText = isReceiver
                         ? Component.translatable("rocketnautics.goggles.mode.receiver").withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD)

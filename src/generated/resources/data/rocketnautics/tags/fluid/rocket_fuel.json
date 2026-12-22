@@ -2,7 +2,43 @@
   "values": [
     "minecraft:lava",
     {
+      "id": "ad_astra:fuel",
+      "required": false
+    },
+    {
+      "id": "ad_astra:cryo_fuel",
+      "required": false
+    },
+    {
+      "id": "#ad_astra:fuel",
+      "required": false
+    },
+    {
+      "id": "#ad_astra:efficient_fuel",
+      "required": false
+    },
+    {
+      "id": "#ad_astra:hydrogen",
+      "required": false
+    },
+    {
+      "id": "#c:fuel",
+      "required": false
+    },
+    {
+      "id": "#c:fuel_oil",
+      "required": false
+    },
+    {
+      "id": "#c:biodiesel",
+      "required": false
+    },
+    {
       "id": "#c:gasoline",
+      "required": false
+    },
+    {
+      "id": "#c:petrol",
       "required": false
     },
     {

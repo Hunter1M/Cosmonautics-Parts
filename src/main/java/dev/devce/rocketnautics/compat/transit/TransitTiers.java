@@ -36,7 +36,9 @@ public final class TransitTiers {
          return false;
       }
       NavigationTargets.Body body = NavigationTargets.body(source);
-      return body != null && body.surface().equals(source) && body.orbit().equals(destination);
+      return body != null
+         && ((body.surface().equals(source) && body.orbit().equals(destination))
+            || (body.orbit().equals(source) && body.surface().equals(destination)));
    }
 
    public static boolean canTravelTo(ResourceLocation destination, int availableTier) {

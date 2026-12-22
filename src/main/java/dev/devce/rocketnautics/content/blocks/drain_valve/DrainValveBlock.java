@@ -62,7 +62,15 @@ public class DrainValveBlock extends DirectionalBlock implements IBE<DrainValveB
         Direction attachedDir = state.getValue(FACING).getOpposite();
         BlockPos attachedPos = pos.relative(attachedDir);
         BlockState attachedState = level.getBlockState(attachedPos);
-        return !attachedState.isAir();
+        return attachedState.isFaceSturdy(level, attachedPos, state.getValue(FACING));
+    }
+
+    @Override
+    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState, net.minecraft.world.level.LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (direction == state.getValue(FACING).getOpposite() && !canSurvive(state, level, pos)) {
+            return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+        }
+        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }
 
     @Nullable
@@ -87,6 +95,16 @@ public class DrainValveBlock extends DirectionalBlock implements IBE<DrainValveB
         if (state.getValue(POWERED) != hasSignal) {
             level.setBlock(pos, state.setValue(POWERED, hasSignal), 2);
         }
+    }
+
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+        if (!level.isClientSide && (!state.is(newState.getBlock()) || state.getValue(FACING) != newState.getValue(FACING))) {
+            if (level.getBlockEntity(pos) instanceof DrainValveBlockEntity valve) {
+                valve.clearVenting();
+            }
+        }
+        super.onRemove(state, level, pos, newState, isMoving);
     }
 
     @Override

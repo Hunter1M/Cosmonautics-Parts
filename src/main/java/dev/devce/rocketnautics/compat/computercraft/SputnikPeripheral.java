@@ -34,9 +34,20 @@ public class SputnikPeripheral implements IPeripheral {
         return "sputnik";
     }
 
+    @Nullable
+    @Override
+    public Object getTarget() {
+        return this.sputnik;
+    }
+
     @Override
     public boolean equals(@Nullable IPeripheral other) {
         return other instanceof SputnikPeripheral && ((SputnikPeripheral) other).sputnik == this.sputnik;
+    }
+
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(this.sputnik);
     }
 
     @LuaFunction(mainThread = true)
@@ -84,7 +95,8 @@ public class SputnikPeripheral implements IPeripheral {
 
         var subLevel = dev.ryanhcode.sable.Sable.HELPER.getContaining(sputnik.getLevel(), sputnik.getBlockPos());
         if (subLevel instanceof ServerSubLevel serverSubLevel) {
-            data.put("mass", serverSubLevel.getMassTracker().getMass());
+            var massTracker = serverSubLevel.getMassTracker();
+            data.put("mass", massTracker != null ? massTracker.getMass() : 0.0);
 
             var pose = serverSubLevel.logicalPose();
             var lastPose = serverSubLevel.lastPose();
@@ -111,12 +123,30 @@ public class SputnikPeripheral implements IPeripheral {
             data.put("velocity", velData);
 
             Vector3d gravity = DimensionPhysicsData.getGravity(sputnik.getLevel());
-            data.put("gravityX", gravity.x());
-            data.put("gravityY", gravity.y());
-            data.put("gravityZ", gravity.z());
+            if (gravity != null) {
+                data.put("gravityX", gravity.x());
+                data.put("gravityY", gravity.y());
+                data.put("gravityZ", gravity.z());
+            } else {
+                data.put("gravityX", 0.0);
+                data.put("gravityY", 0.0);
+                data.put("gravityZ", 0.0);
+            }
         }
 
         return data;
+    }
+
+    private boolean isSameShip(GyrodyneBlockEntity g) {
+        if (sputnik.getLevel() == null || g.getLevel() == null || sputnik.getLevel() != g.getLevel()) {
+            return false;
+        }
+        var mySub = dev.ryanhcode.sable.Sable.HELPER.getContaining(sputnik.getLevel(), sputnik.getBlockPos());
+        var otherSub = dev.ryanhcode.sable.Sable.HELPER.getContaining(g.getLevel(), g.getBlockPos());
+        if (mySub != null) {
+            return otherSub != null && mySub.getUniqueId().equals(otherSub.getUniqueId());
+        }
+        return otherSub == null;
     }
 
     @LuaFunction(mainThread = true)
@@ -125,7 +155,7 @@ public class SputnikPeripheral implements IPeripheral {
         if (sputnik.getLevel() == null) return list;
 
         for (dev.devce.rocketnautics.api.peripherals.IPeripheral p : PeripheralRegistry.getPeripherals(sputnik.getLevel())) {
-            if (p instanceof GyrodyneBlockEntity g && !g.isRemoved()) {
+            if (p instanceof GyrodyneBlockEntity g && !g.isRemoved() && isSameShip(g)) {
                 Map<String, Object> gData = new HashMap<>();
                 gData.put("id", g.getPeripheralId());
                 gData.put("uuid", g.getUniqueId().toString());
@@ -171,7 +201,7 @@ public class SputnikPeripheral implements IPeripheral {
 
         boolean anyUpdated = false;
         for (dev.devce.rocketnautics.api.peripherals.IPeripheral p : PeripheralRegistry.getPeripherals(sputnik.getLevel())) {
-            if (p instanceof GyrodyneBlockEntity g && !g.isRemoved()) {
+            if (p instanceof GyrodyneBlockEntity g && !g.isRemoved() && isSameShip(g)) {
                 if (targetId == null || g.getPeripheralId() == targetId) {
                     g.setMode(targetMode);
                     anyUpdated = true;
@@ -212,5 +242,23 @@ public class SputnikPeripheral implements IPeripheral {
         }
 
         return TransitCompat.getLifeSupportTelemetry(null, null);
+    }
+
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getEnvironment() {
+        Map<String, Object> data = new HashMap<>();
+        var level = sputnik.getLevel();
+        if (level == null) {
+            return data;
+        }
+        data.put("dimension", sputnik.getDimensionId());
+        data.put("isSpace", sputnik.isInDeepSpace());
+        data.put("isVacuum", TransitCompat.isVacuum(level));
+        data.put("hasAtmosphere", sputnik.hasAtmosphere());
+        data.put("breathable", sputnik.isAtmosphereBreathable());
+        data.put("gravity", sputnik.getGravityAcceleration());
+        data.put("temperature", (double) sputnik.getTemperature());
+        data.put("solarMultiplier", TransitCompat.getSolarMultiplier(level));
+        return data;
     }
 }

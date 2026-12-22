@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "rocketnautics:block/microwave_receiver"
+    },
+    "facing=east": {
+      "model": "rocketnautics:block/microwave_receiver",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "rocketnautics:block/microwave_receiver",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "rocketnautics:block/microwave_receiver",
+      "y": 270
+    }
+  }
+}

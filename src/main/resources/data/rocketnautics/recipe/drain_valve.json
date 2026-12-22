@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " S ",
+    "PBP",
+    " C "
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:lever"
+    },
+    "P": {
+      "item": "create:copper_sheet"
+    },
+    "B": {
+      "item": "create:fluid_pipe"
+    },
+    "C": {
+      "item": "create:brass_ingot"
+    }
+  },
+  "result": {
+    "id": "rocketnautics:drain_valve",
+    "count": 1
+  }
+}

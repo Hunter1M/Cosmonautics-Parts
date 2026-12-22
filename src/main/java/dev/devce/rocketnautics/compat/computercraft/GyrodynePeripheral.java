@@ -38,6 +38,11 @@ public class GyrodynePeripheral implements IPeripheral {
         return other instanceof GyrodynePeripheral && ((GyrodynePeripheral) other).gyrodyne == this.gyrodyne;
     }
 
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(this.gyrodyne);
+    }
+
     @LuaFunction(mainThread = true)
     public final String getMode() {
         return gyrodyne.getMode().getSerializedName();

@@ -1,6 +1,9 @@
 package dev.devce.rocketnautics.compat.transit;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -16,8 +19,36 @@ public final class NavigationTargets {
       new NavigationTargets.Body("glacio", "Glacio", 9817303, -104.0, 32.0, 20)
    );
 
+   private static volatile Map<ResourceLocation, NavigationTargets.Body> byDimension;
+   private static volatile Map<ResourceLocation, ResourceKey<Level>> keyCache;
+
+   private static void ensureCaches() {
+      if (byDimension == null) {
+         synchronized (NavigationTargets.class) {
+            if (byDimension == null) {
+               Map<ResourceLocation, NavigationTargets.Body> byDim = new HashMap<>();
+               Map<ResourceLocation, ResourceKey<Level>> keys = new HashMap<>();
+               for (NavigationTargets.Body b : BODIES) {
+                  ResourceLocation surf = b.surface();
+                  ResourceLocation orb = b.orbit();
+                  byDim.put(surf, b);
+                  byDim.put(orb, b);
+                  keys.put(surf, ResourceKey.create(Registries.DIMENSION, surf));
+                  keys.put(orb, ResourceKey.create(Registries.DIMENSION, orb));
+               }
+               keyCache = Map.copyOf(keys);
+               byDimension = Map.copyOf(byDim);
+            }
+         }
+      }
+   }
+
    public static NavigationTargets.Body body(ResourceLocation dimension) {
-      return BODIES.stream().filter(b -> b.surface().equals(dimension) || b.orbit().equals(dimension)).findFirst().orElse(null);
+      if (dimension == null) {
+         return null;
+      }
+      ensureCaches();
+      return byDimension.get(dimension);
    }
 
    public static boolean allowed(ResourceLocation dimension) {
@@ -43,24 +74,29 @@ public final class NavigationTargets {
    }
 
    public static ResourceKey<Level> key(ResourceLocation dimension) {
-      return ResourceKey.create(Registries.DIMENSION, dimension);
+      ensureCaches();
+      ResourceKey<Level> cached = keyCache.get(dimension);
+      return cached != null ? cached : ResourceKey.create(Registries.DIMENSION, dimension);
    }
 
    public static String name(ResourceLocation dimension) {
       NavigationTargets.Body body = body(dimension);
-      return body == null ? dimension.toString() : body.name() + (body.orbit().equals(dimension) ? " Orbit" : " surface");
+      return body == null ? String.valueOf(dimension) : body.name() + (body.orbit().equals(dimension) ? " Orbit" : " Surface");
    }
 
    private NavigationTargets() {
    }
 
-   public static record Body(String id, String name, int color, double yaw, double pitch, int radius) {
+   public static final record Body(String id, String name, int color, double yaw, double pitch, int radius) {
+      private static final Map<String, ResourceLocation> SURFACES = new ConcurrentHashMap<>();
+      private static final Map<String, ResourceLocation> ORBITS = new ConcurrentHashMap<>();
+
       public ResourceLocation surface() {
-         return ResourceLocation.parse(this.id.equals("earth") ? "minecraft:overworld" : "ad_astra:" + this.id);
+         return SURFACES.computeIfAbsent(this.id, id -> ResourceLocation.parse(id.equals("earth") ? "minecraft:overworld" : "ad_astra:" + id));
       }
 
       public ResourceLocation orbit() {
-         return ResourceLocation.parse("ad_astra:" + this.id + "_orbit");
+         return ORBITS.computeIfAbsent(this.id, id -> ResourceLocation.parse("ad_astra:" + id + "_orbit"));
       }
 
       public boolean hasOrbitChoice() {

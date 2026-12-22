@@ -49,8 +49,21 @@ public class ThrusterClientHandler {
 
         ThrusterClientHelper.cameraShaker = (pos, throttle, radius, intensity) -> {
             Minecraft mc = Minecraft.getInstance();
-            if (mc.player != null) {
-                double distSq = mc.player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+            if (mc.player != null && mc.level != null && radius > 0.0f) {
+                double wx = pos.getX() + 0.5;
+                double wy = pos.getY() + 0.5;
+                double wz = pos.getZ() + 0.5;
+                var be = mc.level.isLoaded(pos) ? mc.level.getBlockEntity(pos) : null;
+                if (be != null) {
+                    var subLevel = dev.ryanhcode.sable.Sable.HELPER.getContainingClient(be);
+                    if (subLevel != null) {
+                        var wp = subLevel.renderPose().transformPosition(new org.joml.Vector3d(wx, wy, wz), new org.joml.Vector3d());
+                        wx = wp.x;
+                        wy = wp.y;
+                        wz = wp.z;
+                    }
+                }
+                double distSq = mc.player.distanceToSqr(wx, wy, wz);
                 if (distSq < (radius * radius)) {
                     float distanceFactor = 1.0f - (float) (Math.sqrt(distSq) / radius);
                     float powerFactor = throttle;

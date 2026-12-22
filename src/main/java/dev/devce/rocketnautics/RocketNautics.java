@@ -68,6 +68,12 @@ public class RocketNautics {
         // Register mod configurations
         modContainer.registerConfig(ModConfig.Type.SERVER, RocketConfig.SERVER_SPEC);
         modContainer.registerConfig(ModConfig.Type.CLIENT, RocketConfig.CLIENT_SPEC);
+        modEventBus.addListener((net.neoforged.fml.event.config.ModConfigEvent.Loading e) -> {
+            if (e.getConfig().getSpec() == RocketConfig.SERVER_SPEC) RocketConfig.validateServerConfig();
+        });
+        modEventBus.addListener((net.neoforged.fml.event.config.ModConfigEvent.Reloading e) -> {
+            if (e.getConfig().getSpec() == RocketConfig.SERVER_SPEC) RocketConfig.validateServerConfig();
+        });
 
         modEventBus.addListener(RocketDatagen::gatherData);
 
@@ -80,6 +86,8 @@ public class RocketNautics {
         TransitBlocks.register(modEventBus);
         RocketTabs.register(modEventBus);
         RocketBlockEntities.register(modEventBus);
+        RocketMenus.register(modEventBus);
+        dev.devce.rocketnautics.content.blocks.chunkloader.OrbitalChunkLoaderManager.register(modEventBus);
         RocketParticles.register(modEventBus);
         RocketSounds.register(modEventBus);
         RocketDataComponents.register(modEventBus);
@@ -92,9 +100,6 @@ public class RocketNautics {
             modEventBus.register(RocketNauticsClient.class);
             NeoForge.EVENT_BUS.register(dev.devce.rocketnautics.client.RocketNauticsClientEvents.class);
             net.createmod.ponder.foundation.PonderIndex.addPlugin(new dev.devce.rocketnautics.ponder.RocketPonderPlugin());
-
-            // Auto-configure Flywheel backend to OFF for SubLevel rendering compatibility
-            dev.devce.rocketnautics.RocketNauticsClient.ensureFlywheelCompatibility();
         }
 
         modEventBus.addListener(this::setup);
@@ -159,7 +164,13 @@ public class RocketNautics {
     @SubscribeEvent
     public void preventWorldCorruptionOnSeatedLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         Player player = event.getEntity();
-        if (player.level().isClientSide() || !player.isPassenger())
+        if (player.level().isClientSide())
+            return;
+        NetworkHandler.clearPlayerState(player.getUUID());
+        dev.devce.rocketnautics.content.commands.CosmonauticsCommand.clearClipboard(player.getUUID());
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(player.getUUID());
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(player.getId());
+        if (!player.isPassenger())
             return;
         if (player.level().dimension() != Level.OVERWORLD) {
             player.stopRiding();
@@ -167,23 +178,48 @@ public class RocketNautics {
     }
 
     @SubscribeEvent
-    public void onServerStarting(net.neoforged.neoforge.event.server.ServerStartingEvent event) {
-        dev.devce.rocketnautics.api.radio.RadioNetworkManager.setServer(event.getServer());
+    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(event.getEntity().getUUID());
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(event.getEntity().getId());
+    }
+
+    @SubscribeEvent
+    public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(event.getEntity().getUUID());
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(event.getEntity().getId());
+    }
+
+    @SubscribeEvent
+    public void onEntityLeaveLevel(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(event.getEntity().getUUID());
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.removeEntity(event.getEntity().getId());
     }
 
     @SubscribeEvent
     public void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
-        dev.devce.rocketnautics.api.radio.RadioNetworkManager.setServer(null);
+        dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager.flushPendingSaves();
         GlobalSpacePhysicsHandler.clear();
         dev.devce.rocketnautics.api.peripherals.PeripheralRegistry.clear();
         dev.devce.rocketnautics.content.blocks.LinkedSignalHandler.clear();
         dev.devce.rocketnautics.content.physics.SubLevelFuelMassTracker.clear();
         dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.clear();
+        dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.clear();
+        dev.devce.rocketnautics.content.commands.CosmonauticsCommand.clearAllClipboards();
+        dev.devce.rocketnautics.content.physics.FreeMotionPhysics.clearServer();
+        dev.devce.rocketnautics.content.physics.SubLevelExplosionHandler.clearPending();
+        dev.devce.rocketnautics.content.physics.ShipResourceScanner.clearCache();
+        dev.devce.rocketnautics.content.blocks.docking.DockingPortBlockEntity.clearAllControllers();
+        dev.devce.rocketnautics.content.blocks.chunkloader.OrbitalChunkLoaderManager.clear();
+        dev.devce.rocketnautics.content.blocks.microwave.OrbitalPowerRegistry.clearEndpoints();
+        dev.devce.rocketnautics.content.blocks.railgun.OrbitalCargoRegistry.clearEndpoints();
+        NetworkHandler.clearAllRateLimits();
     }
 
     @SubscribeEvent
     public void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof Level level && !level.isClientSide()) {
+            GlobalSpacePhysicsHandler.clearDimension(level.dimension());
+            dev.devce.rocketnautics.content.blocks.chunkloader.OrbitalChunkLoaderManager.clearDimension(level.dimension());
             dev.devce.rocketnautics.api.peripherals.PeripheralRegistry.clearLevel(level);
             dev.devce.rocketnautics.content.blocks.LinkedSignalHandler.onWorldUnload(level);
         }
@@ -195,6 +231,12 @@ public class RocketNautics {
         // when multiple Sputnik blocks exist on the same level.
         if (!event.getLevel().isClientSide()) {
             dev.devce.rocketnautics.content.blocks.LinkedSignalHandler.tick(event.getLevel());
+            if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl) {
+                dev.devce.rocketnautics.content.physics.SubLevelExplosionHandler.tickPendingClears(sl);
+                if (sl.getGameTime() % 20 == 0) {
+                    dev.devce.rocketnautics.content.blocks.forcefield.ForcefieldCleanupSavedData.flushLoaded(sl);
+                }
+            }
         }
     }
 }

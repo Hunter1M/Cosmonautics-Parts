@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "rocketnautics:block/fueling_umbilical",
+    "bottom": "rocketnautics:block/ar_machine_generic",
+    "side": "rocketnautics:block/ar_machine_vent",
+    "particle": "rocketnautics:block/fueling_umbilical"
+  }
+}

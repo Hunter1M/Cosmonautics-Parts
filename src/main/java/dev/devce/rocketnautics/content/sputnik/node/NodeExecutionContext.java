@@ -27,7 +27,8 @@ public class NodeExecutionContext {
     public double getNumberInput(String pinId, double defaultValue) {
         Object val = inputs.get(pinId);
         if (val instanceof Number n) {
-            return n.doubleValue();
+            double d = n.doubleValue();
+            return Double.isFinite(d) ? d : defaultValue;
         }
         return defaultValue;
     }
@@ -72,6 +73,12 @@ public class NodeExecutionContext {
     }
 
     public void setOutput(String pinId, Object value) {
-        outputs.put(pinId, value);
+        if (value instanceof Double d && !Double.isFinite(d)) {
+            outputs.put(pinId, 0.0);
+        } else if (value instanceof Float f && !Float.isFinite(f)) {
+            outputs.put(pinId, 0.0f);
+        } else {
+            outputs.put(pinId, value);
+        }
     }
 }

@@ -5,7 +5,9 @@ import dev.devce.rocketnautics.content.blocks.mfd.MFDInputManager;
 import dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDCartridgeEditorScreen;
 import dev.devce.rocketnautics.content.blocks.mfd.cartridge.ui.MFDFocusScreen;
 import dev.devce.rocketnautics.content.sputnik.model.SputnikGraph;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikCommsStatusPayload;
 import dev.devce.rocketnautics.content.sputnik.network.SputnikOpenClientPayload;
+import dev.devce.rocketnautics.content.sputnik.network.SputnikSaveResultPayload;
 import dev.devce.rocketnautics.content.sputnik.storage.SputnikStorageManager;
 import dev.devce.rocketnautics.network.FreeMotionSyncPayload;
 import dev.devce.rocketnautics.network.PlayAudioPayload;
@@ -49,6 +51,15 @@ public final class RocketClientHooks {
                 new dev.devce.rocketnautics.client.ui.imgui.SputnikImGuiScreen(payload.pos(), payload.sputnikId(), graph));
     }
 
+    public static void handleSputnikSaveResult(SputnikSaveResultPayload payload) {
+        dev.devce.rocketnautics.client.ui.imgui.SputnikNodeGraphPanel.onSaveResult(
+                payload.pos(), payload.sputnikId(), payload.success(), payload.message());
+    }
+
+    public static void handleSputnikCommsStatus(SputnikCommsStatusPayload payload) {
+        dev.devce.rocketnautics.client.ui.imgui.SputnikNodeGraphPanel.onCommsStatus(payload);
+    }
+
     public static void handlePlayAudio(PlayAudioPayload payload) {
         ClientSynthAudio.play(payload);
     }
@@ -59,7 +70,17 @@ public final class RocketClientHooks {
     }
 
     public static void openMFDCartridgeEditor(String id, InteractionHand hand) {
-        Minecraft.getInstance().setScreen(new MFDCartridgeEditorScreen(id, hand));
+        Minecraft.getInstance().setScreen(new MFDCartridgeEditorScreen(id));
+    }
+
+    public static void openMicrowavePowerScreen(BlockPos pos, boolean isTransmitter) {
+        Minecraft.getInstance().setScreen(
+                new dev.devce.rocketnautics.client.screen.MicrowavePowerScreen(pos, isTransmitter));
+    }
+
+    public static void openGravityControllerScreen(BlockPos pos) {
+        Minecraft.getInstance().setScreen(
+                new dev.devce.rocketnautics.client.screen.GravityControllerScreen(pos));
     }
 
     public static void stopMFDAudio(BlockPos pos) {

@@ -233,7 +233,11 @@ public class SeparatorChargeBlock extends AbstractDirectionalAxisBlock implement
                         if (level.getBlockState(pos) != state)
                             IWrenchable.playRotateSound(level, pos);
 
-                        chaining.disconnect(level, relative, adjacent, dir.getOpposite());
+                        if (linked) {
+                            chaining.disconnect(level, relative, adjacent, dir.getOpposite());
+                        } else {
+                            chaining.connectTo(level, relative, adjacent, dir.getOpposite());
+                        }
 
                         return InteractionResult.SUCCESS;
                     }
@@ -245,15 +249,6 @@ public class SeparatorChargeBlock extends AbstractDirectionalAxisBlock implement
 
     @Override
     public BlockState updateAfterWrenched(BlockState newState, UseOnContext context) {
-        Direction dir = newState.getValue(FACING).getOpposite();
-        if (newState.getValue(LINKS.get(dir))) {
-            newState = newState.cycle(LINKS.get(newState.getValue(FACING).getOpposite()));
-            BlockPos neighbor = context.getClickedPos().relative(dir);
-            BlockState neighborState = context.getLevel().getBlockState(neighbor);
-            if (neighborState.getBlock() instanceof ISeparatorChaining chain) {
-                chain.disconnect(context.getLevel(), neighbor, neighborState, dir.getOpposite());
-            }
-        }
         return super.updateAfterWrenched(newState, context);
     }
 }

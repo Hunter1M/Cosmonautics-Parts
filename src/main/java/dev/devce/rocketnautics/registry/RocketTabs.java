@@ -72,7 +72,14 @@ public class RocketTabs {
             Map<Item, Function<Item, ItemStack>> factories = new Reference2ReferenceOpenHashMap<>();
 
             // allows us to modify the stack shown in the creative menu for an item, e.g. making backtanks start full.
-            Map<ItemProviderEntry<?, ?>, Function<Item, ItemStack>> simpleFactories = Map.of();
+            Map<ItemProviderEntry<?, ?>, Function<Item, ItemStack>> simpleFactories = Map.of(
+                    RocketItems.MINING_LASER, item -> {
+                        ItemStack stack = new ItemStack(item);
+                        dev.devce.rocketnautics.content.items.MiningLaserItem.setEnergy(
+                                stack, dev.devce.rocketnautics.content.items.MiningLaserItem.ENERGY_CAPACITY);
+                        return stack;
+                    }
+            );
 
             simpleFactories.forEach((entry, factory) -> {
                 factories.put(entry.asItem(), factory);
@@ -113,34 +120,59 @@ public class RocketTabs {
             "jetpack",
             "copper_leg_thrusters",
             "copper_anchor_boots",
+            "seal_detector",
+            "atmosphere_analyzer",
+            "mining_laser",
+            "fluid_hose",
             "sputnik",
-            "solar_panel",
-            "ion_engine",
-            "gyrodyne",
+            "sputnik_link",
+            "holo_planet_selector",
+            "tier_1_transit_module",
+            "tier_2_transit_module",
+            "tier_3_transit_module",
+            "tier_4_transit_module",
+            "monitoring_station",
             "mfd",
             "mfd_cartridge",
             "airplane_seat",
             "pilot_seat",
+            "solar_panel",
             "copper_wire",
             "energy_tank",
-            "combustion_engine_controller",
-            "launch_pad_core",
-            "combustion_engine",
-            "combustion_engine_valve",
-            "combustion_engine_shaft",
+            "microwave_transmitter",
+            "microwave_receiver",
+            "gravity_controller",
+            "atmosphere_detector",
+            "forcefield_projector",
+            "gas_charge_pad",
+            "landing_pad",
+            "fueling_umbilical",
+            "docking_port",
+            "orbital_laser_drill",
+            "cargo_railgun",
+            "gyrodyne",
+            "ion_engine",
+            "rcs_tank",
+            "rcs_thruster",
+            "brass_encased_rcs_thruster",
+            "copper_encased_rcs_thruster",
+            "railway_encased_rcs_thruster",
             "rocket_thruster",
             "vector_thruster",
+            "nuclear_thruster",
             "booster_thruster",
             "creative_thruster",
-            "thruster_valve",
+            "thruster_mount",
+            "engine_pipes",
+            "engine_nozzle",
             "copper_nozzle",
             "titanium_nozzle",
-            "separator_block",
-            "separator_charge_block",
-            "separator_shaft_block",
-            "engine_pipes_expander",
-            "expandable_pipe",
+            "pressurized_tank",
+            "drain_valve",
             "hose_anchor",
+            "separator",
+            "separator_charge",
+            "separator_shaft",
             "titanium_casing",
             "raw_titanium",
             "crushed_raw_titanium",
@@ -150,7 +182,9 @@ public class RocketTabs {
             "titanium_alloy",
             "titanium_alloy_nugget",
             "titanium_alloy_sheet",
-            "titanium_block"
+            "raw_titanium_block",
+            "titanium_block",
+            "titanium_alloy_block"
         );
 
         @Override

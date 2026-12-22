@@ -19,8 +19,21 @@ import net.neoforged.api.distmarker.OnlyIn;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
+import java.util.EnumMap;
+import java.util.Map;
+
 @OnlyIn(Dist.CLIENT)
 public class MFDRenderer extends SafeBlockEntityRenderer<MFDBlockEntity> {
+
+    private static final Map<Direction, Quaternionf> FACING_ROTATIONS = new EnumMap<>(Direction.class);
+    static {
+        FACING_ROTATIONS.put(Direction.NORTH, new Quaternionf().rotateY((float) Math.PI));
+        FACING_ROTATIONS.put(Direction.SOUTH, new Quaternionf());
+        FACING_ROTATIONS.put(Direction.WEST, new Quaternionf().rotateY((float) (-Math.PI / 2)));
+        FACING_ROTATIONS.put(Direction.EAST, new Quaternionf().rotateY((float) (Math.PI / 2)));
+        FACING_ROTATIONS.put(Direction.UP, new Quaternionf().rotateX((float) (-Math.PI / 2)));
+        FACING_ROTATIONS.put(Direction.DOWN, new Quaternionf().rotateX((float) (Math.PI / 2)));
+    }
 
     public MFDRenderer(BlockEntityRendererProvider.Context context) {
     }
@@ -35,22 +48,20 @@ public class MFDRenderer extends SafeBlockEntityRenderer<MFDBlockEntity> {
 
         be.render(partialTicks);
 
-        String texName = "mfd_" + be.getBlockPos().asLong();
-        canvas.bindTexture(texName);
-        ResourceLocation textureLocation = canvas.getTextureLocation();
-        if (textureLocation == null) return;
+        canvas.bindTexture(be.getCachedTextureName());
+        RenderType renderType = canvas.getCachedRenderType();
+        if (renderType == null) return;
 
         ms.pushPose();
         ms.translate(0.5, 0.5, 0.5);
 
-        Quaternionf facingRot = getFacingRotation(facing);
-        ms.mulPose(facingRot);
+        ms.mulPose(FACING_ROTATIONS.getOrDefault(facing, FACING_ROTATIONS.get(Direction.SOUTH)));
 
         float min = -0.375f;
         float max = 0.375f;
         float z = 0.5005f;
 
-        VertexConsumer vc = buffer.getBuffer(RenderType.entityCutout(textureLocation));
+        VertexConsumer vc = buffer.getBuffer(renderType);
         Matrix4f mat = ms.last().pose();
 
         addVertex(vc, mat, min, max, z, 0.0f, 0.0f);
@@ -68,16 +79,5 @@ public class MFDRenderer extends SafeBlockEntityRenderer<MFDBlockEntity> {
                 .setOverlay(OverlayTexture.NO_OVERLAY)
                 .setLight(LightTexture.FULL_BRIGHT)
                 .setNormal(0.0f, 0.0f, 1.0f);
-    }
-
-    private Quaternionf getFacingRotation(Direction facing) {
-        return switch (facing) {
-            case NORTH -> new Quaternionf().rotateY((float) Math.PI);
-            case SOUTH -> new Quaternionf();
-            case WEST -> new Quaternionf().rotateY((float) (-Math.PI / 2));
-            case EAST -> new Quaternionf().rotateY((float) (Math.PI / 2));
-            case UP -> new Quaternionf().rotateX((float) (-Math.PI / 2));
-            case DOWN -> new Quaternionf().rotateX((float) (Math.PI / 2));
-        };
     }
 }

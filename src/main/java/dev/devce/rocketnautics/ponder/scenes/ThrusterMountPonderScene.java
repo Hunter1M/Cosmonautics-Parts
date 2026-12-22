@@ -50,8 +50,12 @@ public final class ThrusterMountPonderScene {
                                 .setValue(EngineNozzleBlock.FACING, Direction.WEST).setValue(EngineNozzleBlock.NOZZLE_TYPE, 1), false);
                 text(scene, util, "text_4", nozzle, 120);
                 scene.idle(140);
+                sneakClick(scene, util, nozzle, new ItemStack(AllItems.WRENCH.get()));
+                scene.world().setBlock(nozzle, Blocks.AIR.defaultBlockState(), false);
+                scene.idle(20);
                 click(scene, util, mount, new ItemStack(RocketItems.TITANIUM_NOZZLE.get()));
-                scene.world().modifyBlock(nozzle, state -> state.setValue(EngineNozzleBlock.NOZZLE_TYPE, 2), false);
+                scene.world().setBlock(nozzle, RocketBlocks.ENGINE_NOZZLE.getDefaultState()
+                                .setValue(EngineNozzleBlock.FACING, Direction.WEST).setValue(EngineNozzleBlock.NOZZLE_TYPE, 2), false);
                 text(scene, util, "text_5", nozzle, 120);
                 scene.addKeyframe();
                 scene.idle(140);
@@ -64,6 +68,10 @@ public final class ThrusterMountPonderScene {
 
         private static void click(SceneBuilder s, SceneBuildingUtil u, BlockPos pos, ItemStack item) {
                 s.overlay().showControls(u.vector().topOf(pos), Pointing.DOWN, 50).withItem(item).rightClick();
+        }
+
+        private static void sneakClick(SceneBuilder s, SceneBuildingUtil u, BlockPos pos, ItemStack item) {
+                s.overlay().showControls(u.vector().topOf(pos), Pointing.DOWN, 50).withItem(item).rightClick().whileSneaking();
         }
 
         private static void text(SceneBuilder s, SceneBuildingUtil u, String key, BlockPos pos, int time) {

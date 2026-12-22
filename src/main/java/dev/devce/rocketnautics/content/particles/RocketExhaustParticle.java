@@ -206,6 +206,7 @@ public class RocketExhaustParticle extends TextureSheetParticle {
             } else if (name.contains("blue_flame")) {
                 particle.setLifetime(4 + level.random.nextInt(4));
                 particle.scale(0.2f);
+                particle.setMaxAlpha(0.9f);
                 particle.setAlpha(0.9f);
                 particle.setShrinking(true);
             }

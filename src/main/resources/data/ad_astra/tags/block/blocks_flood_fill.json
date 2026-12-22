@@ -1,26 +1,138 @@
 {
   "replace": false,
   "values": [
-    { "id": "rocketnautics:titanium_casing", "required": false },
-    { "id": "rocketnautics:tier_1_transit_module", "required": false },
-    { "id": "rocketnautics:tier_2_transit_module", "required": false },
-    { "id": "rocketnautics:tier_3_transit_module", "required": false },
-    { "id": "rocketnautics:tier_4_transit_module", "required": false },
-    { "id": "rocketnautics:solar_panel", "required": false },
-    { "id": "rocketnautics:ion_engine", "required": false },
-    { "id": "rocketnautics:mfd", "required": false },
-    { "id": "rocketnautics:gyrodyne", "required": false },
-    { "id": "rocketnautics:energy_tank", "required": false },
-    { "id": "rocketnautics:sputnik", "required": false },
-    { "id": "rocketnautics:thruster_mount", "required": false },
-    { "id": "rocketnautics:rocket_thruster", "required": false },
-    { "id": "rocketnautics:vector_thruster", "required": false },
-    { "id": "rocketnautics:booster_thruster", "required": false },
-    { "id": "rocketnautics:creative_thruster", "required": false },
-    { "id": "rocketnautics:brass_encased_rcs_thruster", "required": false },
-    { "id": "rocketnautics:copper_encased_rcs_thruster", "required": false },
-    { "id": "rocketnautics:railway_encased_rcs_thruster", "required": false },
-    { "id": "create:encased_fluid_pipe", "required": false },
-    { "id": "create:encased_chain_drive", "required": false }
+    {
+      "id": "rocketnautics:titanium_casing",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:tier_1_transit_module",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:tier_2_transit_module",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:tier_3_transit_module",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:tier_4_transit_module",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:solar_panel",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:ion_engine",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:mfd",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:gyrodyne",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:energy_tank",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:rcs_tank",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:sputnik",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:sputnik_link",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:drain_valve",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:hose_anchor",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:thruster_mount",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:rocket_thruster",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:vector_thruster",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:booster_thruster",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:creative_thruster",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:brass_encased_rcs_thruster",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:copper_encased_rcs_thruster",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:railway_encased_rcs_thruster",
+      "required": false
+    },
+    {
+      "id": "create:encased_fluid_pipe",
+      "required": false
+    },
+    {
+      "id": "create:encased_chain_drive",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:forcefield",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:forcefield_projector",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:docking_port",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:docking_seal",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:pressurized_tank",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:holo_planet_selector",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:monitoring_station",
+      "required": false
+    },
+    {
+      "id": "rocketnautics:gas_charge_pad",
+      "required": false
+    },
+    "rocketnautics:atmosphere_detector"
   ]
 }

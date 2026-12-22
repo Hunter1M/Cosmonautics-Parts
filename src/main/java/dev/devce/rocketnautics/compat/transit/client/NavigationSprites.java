@@ -33,6 +33,13 @@ public final class NavigationSprites {
    private static final ResourceLocation[] MAPS = new ResourceLocation[BODY_COUNT];
    private static final Vector3f LIGHT_DIR = new Vector3f(-0.48F, -0.58F, 0.66F).normalize();
    private static final int RING_SEGMENTS = 48;
+   private static final Matrix3f SCRATCH_CUBE_ROT = new Matrix3f();
+   private static final Matrix3f SCRATCH_RING_ROT = new Matrix3f();
+   private static final Vector3f SCRATCH_NORMAL = new Vector3f();
+   private static final Vector3f SCRATCH_VERT = new Vector3f();
+   private static final Vector3f SCRATCH_P0 = new Vector3f();
+   private static final Vector3f SCRATCH_P1 = new Vector3f();
+   private static final Vector3f SCRATCH_DOT = new Vector3f();
 
    private static final double[][] CONTINENTS = new double[][]{
       {
@@ -64,7 +71,19 @@ public final class NavigationSprites {
    };
 
    public static void initialize(IEventBus bus) {
-      // Cube planets and orbital rings render with standard vanilla PositionTexColor/PositionColor shaders.
+      net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+         (net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> clearTextures()
+      );
+   }
+
+   public static void clearTextures() {
+      var tm = Minecraft.getInstance().getTextureManager();
+      for (int i = 0; i < MAPS.length; i++) {
+         if (MAPS[i] != null) {
+            tm.release(MAPS[i]);
+            MAPS[i] = null;
+         }
+      }
    }
 
    public static float orbitRingRadius(int planetRadius) {
@@ -86,12 +105,12 @@ public final class NavigationSprites {
       float orbitDotAngle = (float)((double)(now % 8000L) / 8000.0 * Math.PI * 2.0) + (float)index * 1.37F;
 
       // Tilt slightly downward so we view the top and two front sides like a Minecraft block
-      Matrix3f cubeRot = new Matrix3f()
+      Matrix3f cubeRot = SCRATCH_CUBE_ROT.identity()
          .rotateZ(-0.18F)
          .rotateX(-0.36F)
          .rotateY(spin);
 
-      Matrix3f ringRot = new Matrix3f()
+      Matrix3f ringRot = SCRATCH_RING_ROT.identity()
          .rotateZ(-0.22F + (float)(index % 3 - 1) * 0.07F)
          .rotateX(1.18F);
 
@@ -120,20 +139,23 @@ public final class NavigationSprites {
       RenderSystem.disableBlend();
    }
 
+   private static final FaceDraw[] SCRATCH_VISIBLE = new FaceDraw[6];
+   private static final float[][][] SCRATCH_PTS = new float[6][4][3];
+
    private static void drawCube(Matrix4f guiMatrix, int index, float cx, float cy, float halfSize, Matrix3f rot, boolean highlightCube) {
-      FaceDraw[] visible = new FaceDraw[6];
+      FaceDraw[] visible = SCRATCH_VISIBLE;
       int count = 0;
 
       for (CubeFace face : CUBE_FACES) {
-         Vector3f normal = new Vector3f(face.normal).mul(rot);
+         Vector3f normal = SCRATCH_NORMAL.set(face.normal).mul(rot);
          if (normal.z <= 0.0F) {
             continue;
          }
 
-         float[][] pts = new float[4][3];
+         float[][] pts = SCRATCH_PTS[count];
          float avgZ = 0.0F;
          for (int i = 0; i < 4; i++) {
-            Vector3f v = new Vector3f(face.verts[i][0] * halfSize, face.verts[i][1] * halfSize, face.verts[i][2] * halfSize).mul(rot);
+            Vector3f v = SCRATCH_VERT.set(face.verts[i][0] * halfSize, face.verts[i][1] * halfSize, face.verts[i][2] * halfSize).mul(rot);
             pts[i][0] = cx + v.x;
             pts[i][1] = cy + v.y;
             pts[i][2] = v.z;
@@ -147,7 +169,16 @@ public final class NavigationSprites {
          return;
       }
 
-      Arrays.sort(visible, 0, count, (a, b) -> Float.compare(a.avgZ, b.avgZ));
+      // Insertion sort for <= 6 elements (zero lambda/comparator allocation)
+      for (int i = 1; i < count; i++) {
+         FaceDraw key = visible[i];
+         int j = i - 1;
+         while (j >= 0 && visible[j].avgZ > key.avgZ) {
+            visible[j + 1] = visible[j];
+            j--;
+         }
+         visible[j + 1] = key;
+      }
 
       if (highlightCube) {
          float outlineScale = 1.09F;
@@ -212,8 +243,8 @@ public final class NavigationSprites {
       BufferBuilder buf = Tesselator.getInstance().begin(Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
       boolean hasQuads = false;
 
-      Vector3f p0 = new Vector3f();
-      Vector3f p1 = new Vector3f();
+      Vector3f p0 = SCRATCH_P0;
+      Vector3f p1 = SCRATCH_P1;
 
       for (int i = 0; i < RING_SEGMENTS; i++) {
          double a0 = (Math.PI * 2.0) * (double)i / (double)RING_SEGMENTS;
@@ -246,7 +277,7 @@ public final class NavigationSprites {
       }
 
       // Orbiting satellite marker dot along the ring
-      Vector3f dot = new Vector3f((float)Math.cos(dotAngle) * ringRadius, (float)Math.sin(dotAngle) * ringRadius, 0.0F).mul(ringRot);
+      Vector3f dot = SCRATCH_DOT.set((float)Math.cos(dotAngle) * ringRadius, (float)Math.sin(dotAngle) * ringRadius, 0.0F).mul(ringRot);
       if (frontHalf ? dot.z > 0.0F : dot.z <= 0.0F) {
          float dotSize = orbitHighlighted ? 2.6F : 1.7F;
          int dr = orbitHighlighted ? 255 : 210;

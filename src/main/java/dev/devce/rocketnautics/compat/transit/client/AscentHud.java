@@ -141,10 +141,12 @@ public final class AscentHud {
             drawMiniCubePlanet(g, x + 10, bottom + 15, origin != null ? origin : NavigationTargets.BODIES.get(0));
 
             int textX = right + 6;
+            boolean navEnabled = NavigationClient.hasActiveSession();
+            boolean toOrbit = !inOrbit && origin != null && navEnabled;
             Component header;
-            if (!inOrbit && origin != null) {
+            if (toOrbit) {
                header = Component.literal(origin.name().toUpperCase(Locale.ROOT) + " ORBIT");
-            } else if (NavigationClient.enabled()) {
+            } else if (navEnabled) {
                header = Component.translatable("hud.rocketnautics.navigation");
             } else {
                header = Component.translatable(toMoon ? "hud.rocketnautics.moon" : "hud.rocketnautics.overworld");
@@ -152,7 +154,7 @@ public final class AscentHud {
             g.drawString(mc.font, header, textX, top - 18, 0xFFEAF2FF);
 
             int remaining = (int)Math.ceil(Math.max(0.0, p.triggerY() - p.altitude()));
-            String remKey = !inOrbit ? "hud.rocketnautics.remaining_orbit" : "hud.rocketnautics.remaining";
+            String remKey = toOrbit ? "hud.rocketnautics.remaining_orbit" : "hud.rocketnautics.remaining";
             g.drawString(mc.font, Component.translatable(remKey, remaining), textX, top - 7, 0xFF92A8CE);
 
             int pctY = Math.clamp((long)(marker - 4), top + 8, bottom - 7);
@@ -329,6 +331,7 @@ public final class AscentHud {
          Vec3 v = root.getDeltaMovement();
          if (v.y > p.ascentSpeed() / 20.0 && p.altitude() + v.y >= p.slowdownY()) {
             root.setDeltaMovement(v.x, p.ascentSpeed() / 20.0, v.z);
+            root.hurtMarked = true;
          }
       }
    }

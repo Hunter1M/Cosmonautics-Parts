@@ -2,6 +2,13 @@
   "values": [
     "rocketnautics:raw_titanium_block",
     "rocketnautics:titanium_block",
-    "rocketnautics:titanium_alloy_block"
+    "rocketnautics:titanium_alloy_block",
+    "rocketnautics:tier_1_transit_module",
+    "rocketnautics:tier_2_transit_module",
+    "rocketnautics:tier_3_transit_module",
+    "rocketnautics:tier_4_transit_module",
+    "rocketnautics:orbital_laser_drill",
+    "rocketnautics:cargo_railgun",
+    "rocketnautics:gravity_controller"
   ]
 }

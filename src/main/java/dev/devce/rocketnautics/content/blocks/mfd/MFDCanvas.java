@@ -18,6 +18,8 @@ public class MFDCanvas {
     private DynamicTexture dynamicTexture;
     @OnlyIn(Dist.CLIENT)
     private ResourceLocation textureLocation;
+    @OnlyIn(Dist.CLIENT)
+    private net.minecraft.client.renderer.RenderType cachedRenderType;
 
     public MFDCanvas(int width, int height) {
         this.width = width;
@@ -58,8 +60,10 @@ public class MFDCanvas {
     }
 
     public void setPixelFast(int x, int y, int argb) {
-        pixels[y * width + x] = argb;
-        dirty = true;
+        if (x >= 0 && x < width && y >= 0 && y < height) {
+            pixels[y * width + x] = argb;
+            dirty = true;
+        }
     }
 
     public int getPixel(int x, int y) {
@@ -75,10 +79,12 @@ public class MFDCanvas {
     }
 
     public void fillRect(int x, int y, int w, int h, int argb) {
+        if (w <= 0 || h <= 0) return;
         int x0 = Math.max(0, x);
         int y0 = Math.max(0, y);
         int x1 = Math.min(width, x + w);
         int y1 = Math.min(height, y + h);
+        if (x0 >= x1 || y0 >= y1) return;
 
         for (int cy = y0; cy < y1; cy++) {
             int rowOffset = cy * width;
@@ -168,13 +174,13 @@ public class MFDCanvas {
     }
 
     public void drawImageScaled(int[] srcPixels, int srcW, int srcH, int dstX, int dstY, int dstW, int dstH) {
-        if (srcPixels == null || srcW <= 0 || srcH <= 0) return;
+        if (srcPixels == null || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return;
 
         for (int dy = 0; dy < dstH; dy++) {
             int py = dstY + dy;
             if (py < 0 || py >= height) continue;
 
-            int sy = dy * srcH / dstH;
+            int sy = Math.min(srcH - 1, (int) ((long) dy * srcH / dstH));
             int srcRow = sy * srcW;
             int dstRow = py * width;
 
@@ -182,9 +188,11 @@ public class MFDCanvas {
                 int px = dstX + dx;
                 if (px < 0 || px >= width) continue;
 
-                int sx = dx * srcW / dstW;
-                int pixel = srcPixels[srcRow + sx];
-                pixels[dstRow + px] = pixel;
+                int sx = Math.min(srcW - 1, (int) ((long) dx * srcW / dstW));
+                int srcIdx = srcRow + sx;
+                if (srcIdx >= 0 && srcIdx < srcPixels.length) {
+                    pixels[dstRow + px] = srcPixels[srcIdx];
+                }
             }
         }
         dirty = true;
@@ -251,6 +259,8 @@ public class MFDCanvas {
             dynamicTexture = new DynamicTexture(width, height, false);
             textureLocation = net.minecraft.client.Minecraft.getInstance().getTextureManager()
                     .register(textureId, dynamicTexture);
+            cachedRenderType = net.minecraft.client.renderer.RenderType.entityCutout(textureLocation);
+            dirty = true;
         }
         if (dirty) {
             NativeImage img = dynamicTexture.getPixels();
@@ -278,8 +288,21 @@ public class MFDCanvas {
     }
 
     @OnlyIn(Dist.CLIENT)
+    public net.minecraft.client.renderer.RenderType getCachedRenderType() {
+        if (cachedRenderType == null && textureLocation != null) {
+            cachedRenderType = net.minecraft.client.renderer.RenderType.entityCutout(textureLocation);
+        }
+        return cachedRenderType;
+    }
+
+    @OnlyIn(Dist.CLIENT)
     public void close() {
-        if (dynamicTexture != null) {
+        cachedRenderType = null;
+        if (textureLocation != null) {
+            net.minecraft.client.Minecraft.getInstance().getTextureManager().release(textureLocation);
+            textureLocation = null;
+            dynamicTexture = null;
+        } else if (dynamicTexture != null) {
             dynamicTexture.close();
             dynamicTexture = null;
         }

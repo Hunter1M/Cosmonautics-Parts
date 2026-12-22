@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "rocketnautics:block/cargo_railgun"
+    },
+    "facing=down": {
+      "model": "rocketnautics:block/cargo_railgun",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "rocketnautics:block/cargo_railgun",
+      "x": 90
+    },
+    "facing=east": {
+      "model": "rocketnautics:block/cargo_railgun",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south": {
+      "model": "rocketnautics:block/cargo_railgun",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "rocketnautics:block/cargo_railgun",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

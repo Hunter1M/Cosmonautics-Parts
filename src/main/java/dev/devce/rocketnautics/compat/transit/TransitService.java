@@ -64,12 +64,13 @@ public final class TransitService {
             TransitConfig.warnInvalidHeights(LOGGER);
          }
       });
+      AdAstraRecipeFilter.init(modBus, LOGGER);
       modBus.addListener(AscentPayload::register);
       if (FMLEnvironment.dist == Dist.CLIENT) {
          AscentHud.initialize(modBus, container);
       }
 
-      this.ships = ModList.get().isLoaded("sable") ? new AeronauticsAccess(this, ModList.get().isLoaded("aeroportals")) : ShipAccess.NONE;
+      this.ships = ModList.get().isLoaded("sable") ? new AeronauticsAccess(this, ModList.get().isLoaded("dimensional_sable")) : ShipAccess.NONE;
       this.navigation = new NavigationService(this, this.ships);
       NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerChangedDimensionEvent event) -> {
          if (event.getEntity() instanceof ServerPlayer player) {
@@ -95,11 +96,18 @@ public final class TransitService {
          this.effects.clear();
          this.ascent.clear();
          this.navigation.clear();
+         if (this.ships instanceof AeronauticsAccess aero) {
+            aero.clear();
+         }
       });
    }
 
    public boolean openAdminDrive(ServerPlayer player, int tier) {
       return this.navigation.openAdmin(player, tier);
+   }
+
+   public boolean openNavigationConsole(ServerPlayer player) {
+      return this.navigation.openFromConsole(player);
    }
 
    public Map<String, Object> shipTelemetry(ServerSubLevel ship) {
@@ -151,7 +159,8 @@ public final class TransitService {
 
    public TransitService.Route route(ServerLevel source) {
       ResourceLocation sourceId = source.dimension().location();
-      if (TransitConfig.ORBITAL_STAGING.get()) {
+      // Fall back to direct routes if orbital staging is enabled while navigation UI is disabled
+      if (TransitConfig.ORBITAL_STAGING.get() && TransitConfig.NAVIGATION.get()) {
          if (NavigationTargets.isOrbit(sourceId) || !NavigationTargets.allowed(sourceId)) {
             return null;
          }
@@ -185,7 +194,7 @@ public final class TransitService {
          trigger = TransitConfig.MOON_TRIGGER.get();
          arrival = TransitConfig.OVERWORLD_ARRIVAL.get();
       } else {
-         if (!TransitConfig.NAVIGATION.get() || !NavigationTargets.allowed(sourceId)) {
+         if (!NavigationTargets.allowed(sourceId)) {
             return null;
          }
 
@@ -258,6 +267,13 @@ public final class TransitService {
       }
    }
 
+   private final ArrayList<ServerLevel> tickLevels = new ArrayList<>();
+   private final ArrayList<ServerLevel> tickReentryLevels = new ArrayList<>();
+   private final Map<ServerLevel, TransitService.Route> tickRoutes = new HashMap<>();
+   private final Map<ServerLevel, TransitService.Route> tickReentryRoutes = new HashMap<>();
+   private final ArrayList<Entity> tickCandidates = new ArrayList<>();
+   private final ArrayList<Entity> tickReentryCandidates = new ArrayList<>();
+
    private void tick(Post event) {
       MinecraftServer server = event.getServer();
       this.ascent.tick(server, this, this.ships);
@@ -268,12 +284,18 @@ public final class TransitService {
             this.cooldowns.values().removeIf(expiry -> expiry <= now);
          }
 
-         ArrayList<ServerLevel> levels = new ArrayList<>();
-         ArrayList<ServerLevel> reentryLevels = new ArrayList<>();
-         Map<ServerLevel, TransitService.Route> routes = new HashMap<>();
-         Map<ServerLevel, TransitService.Route> reentryRoutes = new HashMap<>();
-         ArrayList<Entity> candidates = new ArrayList<>();
-         ArrayList<Entity> reentryCandidates = new ArrayList<>();
+         this.tickLevels.clear();
+         this.tickReentryLevels.clear();
+         this.tickRoutes.clear();
+         this.tickReentryRoutes.clear();
+         this.tickCandidates.clear();
+         this.tickReentryCandidates.clear();
+         ArrayList<ServerLevel> levels = this.tickLevels;
+         ArrayList<ServerLevel> reentryLevels = this.tickReentryLevels;
+         Map<ServerLevel, TransitService.Route> routes = this.tickRoutes;
+         Map<ServerLevel, TransitService.Route> reentryRoutes = this.tickReentryRoutes;
+         ArrayList<Entity> candidates = this.tickCandidates;
+         ArrayList<Entity> reentryCandidates = this.tickReentryCandidates;
          boolean moveEntities = TransitConfig.ENTITIES.get();
 
          for (ServerLevel level : server.getAllLevels()) {
@@ -298,8 +320,22 @@ public final class TransitService {
                if (moveEntities) {
                   double reentryY = reentry.triggerY();
                   for (Entity entity : level.getAllEntities()) {
-                     if (!entity.isRemoved() && Double.isFinite(entity.getY()) && entity.getY() <= reentryY) {
-                        reentryCandidates.add(entity);
+                     if (!entity.isRemoved() && Double.isFinite(entity.getY())) {
+                        if (entity.getY() <= reentryY) {
+                           reentryCandidates.add(entity);
+                        } else if (entity instanceof ServerPlayer sp
+                              && !sp.isPassenger()
+                              && !sp.getAbilities().flying
+                              && sp.isShiftKeyDown()
+                              && !this.ships.usesShipPhysics(sp)
+                              && !(sp instanceof dev.devce.rocketnautics.api.FreeMotionEntity fme && fme.is6DOFEnabled())) {
+                           // H-17: Guaranteed zero-g orbit descent fallback when crouching without a ship/jetpack
+                           Vec3 v = sp.getDeltaMovement();
+                           if (v.y > -0.35) {
+                              sp.setDeltaMovement(v.x, Math.max(-0.35, v.y - 0.06), v.z);
+                              sp.hurtMarked = true;
+                           }
+                        }
                      }
                   }
                }
@@ -374,10 +410,16 @@ public final class TransitService {
             Vec3 departure = root.position();
             List<UUID> players = members.stream().filter(e -> e instanceof ServerPlayer).map(Entity::getUUID).toList();
             Vec3 translation = target.subtract(root.position());
+            boolean arrivingInOrbit = !aboard && NavigationTargets.isOrbit(destination.dimension().location());
             Map<UUID, TransitService.EntityState> states = new HashMap<>();
 
             for (Entity e : members) {
-               states.put(e.getUUID(), new TransitService.EntityState(e.position().add(translation), e.getDeltaMovement(), e.getYRot(), e.getXRot()));
+               Vec3 vel = e.getDeltaMovement();
+               if (arrivingInOrbit && vel.y > 0.0) {
+                  // Prevent non-ship entities from retaining upward velocity and drifting away in zero-g orbit
+                  vel = new Vec3(vel.x * 0.25, 0.0, vel.z * 0.25);
+               }
+               states.put(e.getUUID(), new TransitService.EntityState(e.position().add(translation), vel, e.getYRot(), e.getXRot()));
             }
 
             if (!aboard) {
@@ -386,7 +428,10 @@ public final class TransitService {
 
             destination.getChunk(targetPos);
             destination.getChunkSource().addRegionTicket(TicketType.PORTAL, new ChunkPos(targetPos), 3, targetPos);
-            DimensionTransition transition = new DimensionTransition(destination, target, root.getDeltaMovement(), root.getYRot(), root.getXRot(), movedEntity -> {
+            Vec3 arrivalVel = arrivingInOrbit
+               ? new Vec3(root.getDeltaMovement().x * 0.25, 0.0, root.getDeltaMovement().z * 0.25)
+               : root.getDeltaMovement();
+            DimensionTransition transition = new DimensionTransition(destination, target, arrivalVel, root.getYRot(), root.getXRot(), movedEntity -> {
                TransitService.EntityState state = states.get(movedEntity.getUUID());
                if (state != null) {
                   movedEntity.moveTo(state.position.x, state.position.y, state.position.z, state.yaw, state.pitch);
@@ -400,9 +445,7 @@ public final class TransitService {
             Entity moved = aboard ? this.ships.allowTransfer(root, () -> root.changeDimension(transition)) : root.changeDimension(transition);
             boolean success = moved != null && moved.level() == destination;
             if (success) {
-               for (UUID id : states.keySet()) {
-                  this.mark(id, now);
-               }
+               moved.getSelfAndPassengers().forEach(e -> this.mark(e.getUUID(), now));
 
                if (!aboard) {
                   this.effects.completed(source, destination, departure, target, players, false);

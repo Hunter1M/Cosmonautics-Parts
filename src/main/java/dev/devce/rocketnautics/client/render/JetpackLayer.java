@@ -52,7 +52,8 @@ public class JetpackLayer<T extends AbstractClientPlayer, M extends PlayerModel<
     }
 
     public static Vector3f modelPart2worldSpace(Player player, JetpackModelPart part, Vector3f localVec) {
-        Map<JetpackModelPart, Matrix4f> playerTransforms = MODEL_PART_TRANSFORMS.get(player.getId());
+        if (player == null) return null;
+        java.util.EnumMap<JetpackModelPart, Matrix4f> playerTransforms = MODEL_PART_TRANSFORMS.get(player.getUUID());
         if (playerTransforms == null) return null;
 
         Matrix4f partTransform = playerTransforms.get(part);
@@ -74,12 +75,36 @@ public class JetpackLayer<T extends AbstractClientPlayer, M extends PlayerModel<
         vec.add(cameraPos);
         return vec;
     }
-    private static final Map<Integer, Map<JetpackModelPart, Matrix4f>> MODEL_PART_TRANSFORMS = new HashMap<>();
+
+    private static final Map<java.util.UUID, java.util.EnumMap<JetpackModelPart, Matrix4f>> MODEL_PART_TRANSFORMS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void clearTransforms() {
+        MODEL_PART_TRANSFORMS.clear();
+    }
+
+    private static void storePartPose(java.util.EnumMap<JetpackModelPart, Matrix4f> map, JetpackModelPart part, Matrix4f pose) {
+        Matrix4f existing = map.get(part);
+        if (existing == null) {
+            map.put(part, new Matrix4f(pose));
+        } else {
+            existing.set(pose);
+        }
+    }
 
     @Override
     public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, T player, float limbSwing, float limbSwingAmount, float partialTicks, float ageInTicks, float netHeadYaw, float headPitch) {
         ItemStack chestStack = player.getItemBySlot(EquipmentSlot.CHEST);
         ItemStack legStack = player.getItemBySlot(EquipmentSlot.LEGS);
+        boolean hasJetpack = chestStack.getItem() instanceof JetpackItem;
+        boolean hasLegThrusters = legStack.getItem() instanceof LegThrustersItem;
+        if (!hasJetpack && !hasLegThrusters) {
+            MODEL_PART_TRANSFORMS.remove(player.getUUID());
+            return;
+        }
+
+        java.util.EnumMap<JetpackModelPart, Matrix4f> partMap = MODEL_PART_TRANSFORMS.computeIfAbsent(
+                player.getUUID(), id -> new java.util.EnumMap<>(JetpackModelPart.class));
 
         M playerModel = this.getParentModel();
         IJetpackModel model = player.getSkin().model() == PlayerSkin.Model.SLIM ? modelSlim : modelNormal;
@@ -91,11 +116,9 @@ public class JetpackLayer<T extends AbstractClientPlayer, M extends PlayerModel<
 
         playerModel.body.translateAndRotate(poseStack);
 
-        MODEL_PART_TRANSFORMS
-                .computeIfAbsent(player.getId(), p -> new HashMap<>())
-                .put(JetpackModelPart.BODY, new Matrix4f(poseStack.last().pose()));
+        storePartPose(partMap, JetpackModelPart.BODY, poseStack.last().pose());
 
-        if (chestStack.getItem() instanceof JetpackItem)
+        if (hasJetpack)
             model.getJetpackMain().render(
                     poseStack,
                     vc,
@@ -112,11 +135,9 @@ public class JetpackLayer<T extends AbstractClientPlayer, M extends PlayerModel<
 
         playerModel.leftArm.translateAndRotate(poseStack);
 
-        MODEL_PART_TRANSFORMS
-                .computeIfAbsent(player.getId(), p -> new HashMap<>())
-                .put(JetpackModelPart.LEFT_ARM, new Matrix4f(poseStack.last().pose()));
+        storePartPose(partMap, JetpackModelPart.LEFT_ARM, poseStack.last().pose());
 
-        if (chestStack.getItem() instanceof JetpackItem)
+        if (hasJetpack)
             model.getLeftArm().render(
                     poseStack,
                     vc,
@@ -133,11 +154,9 @@ public class JetpackLayer<T extends AbstractClientPlayer, M extends PlayerModel<
 
         playerModel.rightArm.translateAndRotate(poseStack);
 
-        MODEL_PART_TRANSFORMS
-                .computeIfAbsent(player.getId(), p -> new HashMap<>())
-                .put(JetpackModelPart.RIGHT_ARM, new Matrix4f(poseStack.last().pose()));
+        storePartPose(partMap, JetpackModelPart.RIGHT_ARM, poseStack.last().pose());
 
-        if (chestStack.getItem() instanceof JetpackItem)
+        if (hasJetpack)
             model.getRightArm().render(
                     poseStack,
                     vc,
@@ -154,11 +173,9 @@ public class JetpackLayer<T extends AbstractClientPlayer, M extends PlayerModel<
 
         playerModel.leftLeg.translateAndRotate(poseStack);
 
-        MODEL_PART_TRANSFORMS
-                .computeIfAbsent(player.getId(), p -> new HashMap<>())
-                .put(JetpackModelPart.LEFT_LEG, new Matrix4f(poseStack.last().pose()));
+        storePartPose(partMap, JetpackModelPart.LEFT_LEG, poseStack.last().pose());
 
-        if (legStack.getItem() instanceof LegThrustersItem)
+        if (hasLegThrusters)
             model.getLeftLeg().render(
                     poseStack,
                     vc,
@@ -175,11 +192,9 @@ public class JetpackLayer<T extends AbstractClientPlayer, M extends PlayerModel<
 
         playerModel.rightLeg.translateAndRotate(poseStack);
 
-        MODEL_PART_TRANSFORMS
-                .computeIfAbsent(player.getId(), p -> new HashMap<>())
-                .put(JetpackModelPart.RIGHT_LEG, new Matrix4f(poseStack.last().pose()));
+        storePartPose(partMap, JetpackModelPart.RIGHT_LEG, poseStack.last().pose());
 
-        if (legStack.getItem() instanceof LegThrustersItem)
+        if (hasLegThrusters)
             model.getRightLeg().render(
                     poseStack,
                     vc,

@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "C": {
+      "tag": "c:plates/copper"
+    },
+    "F": {
+      "item": "create:fluid_tank"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    }
+  },
+  "pattern": [
+    "TTT",
+    "CFC",
+    "RER"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:gas_charge_pad"
+  }
+}

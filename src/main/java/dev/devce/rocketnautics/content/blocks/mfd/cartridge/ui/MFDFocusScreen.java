@@ -11,6 +11,7 @@ public class MFDFocusScreen extends Screen {
 
     private final BlockPos mfdPos;
     private long windowHandle;
+    private int previousCursorMode = GLFW.GLFW_CURSOR_NORMAL;
 
     public MFDFocusScreen(BlockPos mfdPos) {
         super(Component.literal("MFD Screen Focus"));
@@ -22,6 +23,7 @@ public class MFDFocusScreen extends Screen {
     protected void init() {
         super.init();
         windowHandle = minecraft.getWindow().getWindow();
+        previousCursorMode = GLFW.glfwGetInputMode(windowHandle, GLFW.GLFW_CURSOR);
         GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
     }
 
@@ -31,6 +33,14 @@ public class MFDFocusScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (windowHandle != 0 && GLFW.glfwGetWindowAttrib(windowHandle, GLFW.GLFW_FOCUSED) == GLFW.GLFW_FALSE) {
+            MFDInputManager.clearKeys();
+        }
     }
 
     @Override
@@ -53,7 +63,8 @@ public class MFDFocusScreen extends Screen {
     public void removed() {
         super.removed();
         if (windowHandle != 0) {
-            GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
+            int restore = previousCursorMode == GLFW.GLFW_CURSOR_DISABLED ? GLFW.GLFW_CURSOR_NORMAL : previousCursorMode;
+            GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, restore);
         }
         MFDInputManager.clear();
     }

@@ -56,5 +56,75 @@
         "stream": false
       }
     ]
+  },
+  "air_hiss": {
+    "category": "block",
+    "subtitle": "subtitles.rocketnautics.air_hiss",
+    "sounds": [
+      {
+        "name": "rocketnautics:airhissloop",
+        "stream": false
+      }
+    ]
+  },
+  "ui_blip": {
+    "category": "block",
+    "subtitle": "subtitles.rocketnautics.ui_blip",
+    "sounds": [
+      {
+        "name": "rocketnautics:buttonblipa",
+        "stream": false
+      }
+    ]
+  },
+  "gravity_hum": {
+    "category": "block",
+    "subtitle": "subtitles.rocketnautics.gravity_hum",
+    "sounds": [
+      {
+        "name": "rocketnautics:gravityohhh",
+        "stream": false
+      }
+    ]
+  },
+  "warning_shock": {
+    "category": "block",
+    "subtitle": "subtitles.rocketnautics.warning_shock",
+    "sounds": [
+      {
+        "name": "rocketnautics:electricshocksmall",
+        "stream": false
+      }
+    ]
+  },
+  "laser_drill": {
+    "category": "block",
+    "subtitle": "subtitles.rocketnautics.laser_drill",
+    "sounds": [
+      {
+        "name": "rocketnautics:laserdrill",
+        "stream": false
+      }
+    ]
+  },
+  "railgun_fire": {
+    "category": "block",
+    "subtitle": "subtitles.rocketnautics.railgun_fire",
+    "sounds": [
+      {
+        "name": "rocketnautics:railgunbang",
+        "stream": false
+      }
+    ]
+  },
+  "mining_laser": {
+    "category": "player",
+    "subtitle": "subtitles.rocketnautics.mining_laser",
+    "sounds": [
+      {
+        "name": "rocketnautics:basiclasergun",
+        "stream": false
+      }
+    ]
   }
 }

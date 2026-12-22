@@ -43,9 +43,13 @@ public record AscentPayload(ResourceLocation dimension, boolean visible, double 
 
    public boolean valid() {
       return this.visible
+         && this.dimension != null
          && Double.isFinite(this.altitude)
          && Double.isFinite(this.startY)
          && Double.isFinite(this.triggerY)
+         && Double.isFinite(this.slowdownY)
+         && Double.isFinite(this.ascentSpeed)
+         && this.ascentSpeed >= 0.0
          && this.triggerY > this.startY
          && this.altitude > this.startY;
    }

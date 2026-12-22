@@ -60,9 +60,14 @@ public class MFDBlock extends DirectionalBlock implements IWrenchable, IBE<MFDBl
         if (!state.is(newState.getBlock())) {
             if (level.isClientSide) {
                 RocketClientHooks.stopMFDAudio(pos);
+            } else if (level.getBlockEntity(pos) instanceof MFDBlockEntity mfd && mfd.hasCartridge()) {
+                ItemStack dropped = mfd.ejectCartridge();
+                if (!dropped.isEmpty()) {
+                    net.minecraft.world.Containers.dropItemStack(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, dropped);
+                }
             }
         }
-        super.onRemove(state, level, pos, newState, isMoving);
+        IBE.onRemove(state, level, pos, newState);
     }
 
     @Override
@@ -75,11 +80,19 @@ public class MFDBlock extends DirectionalBlock implements IWrenchable, IBE<MFDBl
             BlockEntity be = level.getBlockEntity(pos);
             if (be instanceof MFDBlockEntity mfd) {
                 String id = MFDCartridgeItem.getCartridgeId(stack);
-                if (id.isEmpty()) {
-                    id = "pong";
-                    MFDCartridgeItem.setCartridgeId(stack, id);
-                }
-                if (!level.isClientSide) {
+                String effectiveId = id.isEmpty() ? "pong" : id;
+                if (level.isClientSide) {
+                    // Ensure starter template exists locally for newly inserted cartridges (e.g. "pong")
+                    if (dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager.getCartridgeDirIfPresent(effectiveId) == null) {
+                        dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager.getCartridgeDir(effectiveId);
+                    }
+                } else {
+                    if (id.isEmpty()) {
+                        id = effectiveId;
+                        MFDCartridgeItem.setCartridgeId(stack, id);
+                    }
+                    // Seed starter template on disk if this cartridge has not been initialized yet
+                    dev.devce.rocketnautics.content.blocks.mfd.cartridge.CartridgeManager.getCartridgeDir(id);
                     if (mfd.hasCartridge()) {
                         ItemStack prev = mfd.ejectCartridge();
                         if (!player.getInventory().add(prev)) {

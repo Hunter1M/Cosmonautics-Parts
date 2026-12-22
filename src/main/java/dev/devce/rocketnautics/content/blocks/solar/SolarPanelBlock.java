@@ -33,12 +33,12 @@ public class SolarPanelBlock extends DirectionalBlock implements EntityBlock {
         return CODEC;
     }
 
-    protected static final VoxelShape SHAPE_UP = Block.box(0, 0, 0, 16, 4, 16);
-    protected static final VoxelShape SHAPE_DOWN = Block.box(0, 12, 0, 16, 16, 16);
-    protected static final VoxelShape SHAPE_NORTH = Block.box(0, 0, 12, 16, 16, 16);
-    protected static final VoxelShape SHAPE_SOUTH = Block.box(0, 0, 0, 16, 16, 4);
-    protected static final VoxelShape SHAPE_WEST = Block.box(12, 0, 0, 16, 16, 16);
-    protected static final VoxelShape SHAPE_EAST = Block.box(0, 0, 0, 4, 16, 16);
+    protected static final VoxelShape SHAPE_UP = Block.box(0, 0, 0, 16, 8, 16);
+    protected static final VoxelShape SHAPE_DOWN = Block.box(0, 8, 0, 16, 16, 16);
+    protected static final VoxelShape SHAPE_NORTH = Block.box(0, 0, 8, 16, 16, 16);
+    protected static final VoxelShape SHAPE_SOUTH = Block.box(0, 0, 0, 16, 16, 8);
+    protected static final VoxelShape SHAPE_WEST = Block.box(8, 0, 0, 16, 16, 16);
+    protected static final VoxelShape SHAPE_EAST = Block.box(0, 0, 0, 8, 16, 16);
 
     public SolarPanelBlock(Properties properties) {
         super(properties);
@@ -81,7 +81,7 @@ public class SolarPanelBlock extends DirectionalBlock implements EntityBlock {
     @Override
     public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean isMoving) {
         super.onPlace(state, level, pos, oldState, isMoving);
-        if (!level.isClientSide && !state.is(oldState.getBlock())) {
+        if (!level.isClientSide && (!state.is(oldState.getBlock()) || state.getValue(FACING) != oldState.getValue(FACING))) {
             BlockEntity be = level.getBlockEntity(pos);
             if (be instanceof SolarPanelBlockEntity solarBe) {
                 solarBe.updateConnectivity();
@@ -91,11 +91,14 @@ public class SolarPanelBlock extends DirectionalBlock implements EntityBlock {
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (!state.is(newState.getBlock())) {
+        boolean changed = !state.is(newState.getBlock()) || state.getValue(FACING) != newState.getValue(FACING);
+        if (changed) {
             BlockEntity be = level.getBlockEntity(pos);
             if (be instanceof SolarPanelBlockEntity solarBe) {
                 solarBe.destroyConnectivity();
             }
+        }
+        if (!state.is(newState.getBlock())) {
             super.onRemove(state, level, pos, newState, isMoving);
         }
     }

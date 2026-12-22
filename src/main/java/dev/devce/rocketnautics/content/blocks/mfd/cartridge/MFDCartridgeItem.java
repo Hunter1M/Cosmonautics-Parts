@@ -1,25 +1,18 @@
 package dev.devce.rocketnautics.content.blocks.mfd.cartridge;
 
 import dev.devce.rocketnautics.client.RocketClientHooks;
-import dev.devce.rocketnautics.content.blocks.MFDBlock;
-import dev.devce.rocketnautics.content.blocks.mfd.MFDBlockEntity;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.CustomData;
-import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
 
@@ -48,50 +41,12 @@ public class MFDCartridgeItem extends Item {
     }
 
     @Override
-    public InteractionResult useOn(UseOnContext context) {
-        Level level = context.getLevel();
-        BlockPos pos = context.getClickedPos();
-        BlockState state = level.getBlockState(pos);
-        Player player = context.getPlayer();
-
-        if (state.getBlock() instanceof MFDBlock) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof MFDBlockEntity mfd) {
-                ItemStack stack = context.getItemInHand();
-                String id = getCartridgeId(stack);
-                if (id.isEmpty()) {
-                    id = "pong";
-                    setCartridgeId(stack, id);
-                }
-                if (!level.isClientSide) {
-                    if (mfd.hasCartridge()) {
-                        ItemStack prev = mfd.ejectCartridge();
-                        if (player != null && !player.getInventory().add(prev)) {
-                            player.drop(prev, false);
-                        }
-                    }
-                    mfd.insertCartridge(stack.copyWithCount(1));
-                    if (player != null && !player.isCreative()) {
-                        stack.shrink(1);
-                    }
-                    if (player != null) {
-                        player.displayClientMessage(Component.literal("§b[MFD] Inserted Cartridge: §e" + id), true);
-                    }
-                }
-                return InteractionResult.sidedSuccess(level.isClientSide);
-            }
-        }
-        return super.useOn(context);
-    }
-
-    @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (level.isClientSide) {
             String id = getCartridgeId(stack);
             if (id.isEmpty()) {
                 id = "pong";
-                setCartridgeId(stack, id);
             }
             RocketClientHooks.openMFDCartridgeEditor(id, hand);
         }
@@ -102,7 +57,7 @@ public class MFDCartridgeItem extends Item {
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
         String id = getCartridgeId(stack);
         if (!id.isEmpty()) {
-            CartridgeManager.CartridgeMetadata meta = CartridgeManager.getMetadata(id);
+            CartridgeManager.CartridgeMetadata meta = CartridgeManager.getMetadataIfPresent(id);
             String title = (meta.title != null && !meta.title.isEmpty()) ? meta.title : id;
             String ver = (meta.version != null && !meta.version.isEmpty()) ? "v" + meta.version : "";
             String auth = (meta.author != null && !meta.author.isEmpty()) ? "by " + meta.author : "";

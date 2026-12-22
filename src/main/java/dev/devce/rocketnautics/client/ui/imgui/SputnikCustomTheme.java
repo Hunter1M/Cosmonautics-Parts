@@ -21,7 +21,7 @@ public final class SputnikCustomTheme {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SputnikCustomTheme.class);
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static SputnikCustomTheme INSTANCE;
+    private static volatile SputnikCustomTheme INSTANCE;
 
     public String activeTheme = "NEW";
     public boolean autoSave = true;
@@ -95,13 +95,23 @@ public final class SputnikCustomTheme {
     public float wirePulseSpeed = 1.0f;
     public boolean breathingGlow = true;
 
-    private transient boolean isDirty = false;
-    private transient long lastDirtyTime = 0;
+    private transient volatile boolean isDirty = false;
+    private transient volatile boolean writeInFlight = false;
+    private transient volatile long lastDirtyTime = 0;
+    private transient volatile long lastSaveTime = 0;
+    private transient final float[] tmpRgb = new float[3];
+    private static final long SAVE_DEBOUNCE_MS = 600L;
+    private static final java.util.concurrent.ExecutorService THEME_IO_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "Cosmonautics-SputnikTheme-IO");
+                t.setDaemon(true);
+                return t;
+            });
 
     static {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            if (INSTANCE != null && INSTANCE.isDirty) {
-                INSTANCE.saveToFile();
+            if (INSTANCE != null && (INSTANCE.isDirty || INSTANCE.writeInFlight)) {
+                INSTANCE.saveToFileSync();
             }
         }, "Cosmonautics-SputnikTheme-Saver"));
     }
@@ -114,11 +124,44 @@ public final class SputnikCustomTheme {
     }
 
     public void markDirty() {
+        long now = System.currentTimeMillis();
         this.isDirty = true;
-        this.lastDirtyTime = System.currentTimeMillis();
-        if (autoSave) {
+        this.lastDirtyTime = now;
+        if (autoSave && (now - this.lastSaveTime) >= SAVE_DEBOUNCE_MS) {
             saveToFile();
         }
+    }
+
+    public void flushIfDirty() {
+        if (this.isDirty && (System.currentTimeMillis() - this.lastDirtyTime) >= SAVE_DEBOUNCE_MS) {
+            saveToFile();
+        }
+    }
+
+    private void ensureValidArrays() {
+        if (canvasBg == null || canvasBg.length < 4) canvasBg = new float[]{0.115f, 0.115f, 0.120f, 1.0f};
+        if (menuBarBg == null || menuBarBg.length < 4) menuBarBg = new float[]{0.140f, 0.140f, 0.145f, 1.0f};
+        if (gridLineColor == null || gridLineColor.length < 4) gridLineColor = new float[]{1.0f, 1.0f, 1.0f, 0.09f};
+        if (gridMajorLineColor == null || gridMajorLineColor.length < 4) gridMajorLineColor = new float[]{1.0f, 1.0f, 1.0f, 0.22f};
+        if (nodeBodyBg == null || nodeBodyBg.length < 4) nodeBodyBg = new float[]{0.155f, 0.155f, 0.160f, 0.98f};
+        if (nodeBodyBgHovered == null || nodeBodyBgHovered.length < 4) nodeBodyBgHovered = new float[]{0.180f, 0.180f, 0.185f, 0.98f};
+        if (nodeHeaderDefault == null || nodeHeaderDefault.length < 4) nodeHeaderDefault = new float[]{0.145f, 0.375f, 0.520f, 1.0f};
+        if (nodeBorderColor == null || nodeBorderColor.length < 4) nodeBorderColor = new float[]{0.08f, 0.08f, 0.08f, 1.0f};
+        if (nodeHoveredBorderColor == null || nodeHoveredBorderColor.length < 4) nodeHoveredBorderColor = new float[]{0.55f, 0.55f, 0.58f, 0.85f};
+        if (nodeSelectedBorderColor == null || nodeSelectedBorderColor.length < 4) nodeSelectedBorderColor = new float[]{1.0f, 1.0f, 1.0f, 1.0f};
+        if (nodeSelectedGlowColor == null || nodeSelectedGlowColor.length < 4) nodeSelectedGlowColor = new float[]{0.92f, 0.50f, 0.15f, 0.65f};
+        if (nodeTitleColor == null || nodeTitleColor.length < 4) nodeTitleColor = new float[]{1.0f, 1.0f, 1.0f, 1.0f};
+        if (wireColor == null || wireColor.length < 4) wireColor = new float[]{0.70f, 0.72f, 0.75f, 1.0f};
+        if (wireHoveredColor == null || wireHoveredColor.length < 4) wireHoveredColor = new float[]{1.0f, 1.0f, 1.0f, 1.0f};
+        if (boxSelectBg == null || boxSelectBg.length < 4) boxSelectBg = new float[]{0.20f, 0.40f, 0.70f, 0.18f};
+        if (boxSelectBorder == null || boxSelectBorder.length < 4) boxSelectBorder = new float[]{0.35f, 0.65f, 1.0f, 0.85f};
+        if (buttonColor == null || buttonColor.length < 4) buttonColor = new float[]{0.18f, 0.18f, 0.20f, 0.90f};
+        if (buttonHoveredColor == null || buttonHoveredColor.length < 4) buttonHoveredColor = new float[]{0.24f, 0.24f, 0.26f, 1.00f};
+        if (buttonActiveColor == null || buttonActiveColor.length < 4) buttonActiveColor = new float[]{0.30f, 0.30f, 0.34f, 1.00f};
+        if (frameBgColor == null || frameBgColor.length < 4) frameBgColor = new float[]{0.10f, 0.10f, 0.11f, 1.00f};
+        if (frameBgHoveredColor == null || frameBgHoveredColor.length < 4) frameBgHoveredColor = new float[]{0.14f, 0.14f, 0.15f, 1.00f};
+        if (frameBgActiveColor == null || frameBgActiveColor.length < 4) frameBgActiveColor = new float[]{0.20f, 0.35f, 0.55f, 1.00f};
+        if (textColor == null || textColor.length < 4) textColor = new float[]{0.90f, 0.90f, 0.90f, 1.0f};
     }
 
     public boolean isDirty() {
@@ -201,6 +244,7 @@ public final class SputnikCustomTheme {
     }
 
     public void applyPresetCyberpunk() {
+        resetToDefaults();
         nodeRounding = 4.0f;
         nodeHeaderHeight = 28.0f;
         setCol(canvasBg, 0.04f, 0.04f, 0.06f, 1.0f);
@@ -228,6 +272,7 @@ public final class SputnikCustomTheme {
     }
 
     public void applyPresetDeepSpace() {
+        resetToDefaults();
         nodeRounding = 8.0f;
         nodeHeaderHeight = 28.0f;
         setCol(canvasBg, 0.02f, 0.02f, 0.03f, 1.0f);
@@ -252,6 +297,7 @@ public final class SputnikCustomTheme {
     }
 
     public void applyPresetSolarFlare() {
+        resetToDefaults();
         nodeRounding = 6.0f;
         nodeHeaderHeight = 28.0f;
         setCol(canvasBg, 0.08f, 0.07f, 0.06f, 1.0f);
@@ -276,6 +322,7 @@ public final class SputnikCustomTheme {
     }
 
     public void applyPresetBlueprint() {
+        resetToDefaults();
         nodeRounding = 2.0f;
         nodeHeaderHeight = 26.0f;
         setCol(canvasBg, 0.05f, 0.11f, 0.19f, 1.0f);
@@ -368,7 +415,7 @@ public final class SputnikCustomTheme {
         float hue = ((timeSec * 0.25f * rainbowSpeed) + phaseOffset) % 1.0f;
         if (hue < 0.0f) hue += 1.0f;
 
-        float[] rgb = hsvToRgb(hue, rainbowSaturation, rainbowBrightness);
+        float[] rgb = hsvToRgb(hue, rainbowSaturation, rainbowBrightness, tmpRgb);
         return ImColor.rgba(
                 (int) (rgb[0] * 255.0f),
                 (int) (rgb[1] * 255.0f),
@@ -383,7 +430,7 @@ public final class SputnikCustomTheme {
         return 0.70f + 0.30f * (float) Math.sin(timeSec * 3.5f * rainbowSpeed);
     }
 
-    private static float[] hsvToRgb(float h, float s, float v) {
+    private static float[] hsvToRgb(float h, float s, float v, float[] out) {
         float r = 0, g = 0, b = 0;
         int i = (int) Math.floor(h * 6.0f);
         float f = h * 6.0f - i;
@@ -399,7 +446,10 @@ public final class SputnikCustomTheme {
             case 4 -> { r = t; g = p; b = v; }
             case 5 -> { r = v; g = p; b = q; }
         }
-        return new float[]{r, g, b};
+        out[0] = r;
+        out[1] = g;
+        out[2] = b;
+        return out;
     }
 
     public static Path getConfigFilePath() {
@@ -412,7 +462,57 @@ public final class SputnikCustomTheme {
         return baseDir.resolve("rocketnautics").resolve("sputnik_custom_theme.json");
     }
 
-    public synchronized void saveToFile() {
+    private static final java.util.concurrent.atomic.AtomicLong SAVE_GENERATION = new java.util.concurrent.atomic.AtomicLong(0L);
+    private static volatile long lastWrittenGeneration = 0L;
+
+    public void saveToFile() {
+        String snapshot;
+        long gen;
+        synchronized (this) {
+            snapshot = GSON.toJson(this);
+            gen = SAVE_GENERATION.incrementAndGet();
+            this.writeInFlight = true;
+            this.lastSaveTime = System.currentTimeMillis();
+        }
+        THEME_IO_EXECUTOR.submit(() -> {
+            boolean ok = writeJsonToDisk(snapshot, gen);
+            synchronized (this) {
+                if (ok && SAVE_GENERATION.get() == gen) {
+                    this.isDirty = false;
+                    this.writeInFlight = false;
+                } else if (!ok) {
+                    this.isDirty = true;
+                    this.writeInFlight = false;
+                }
+            }
+        });
+    }
+
+    public boolean saveToFileSync() {
+        String snapshot;
+        long gen;
+        synchronized (this) {
+            snapshot = GSON.toJson(this);
+            gen = SAVE_GENERATION.incrementAndGet();
+            this.writeInFlight = true;
+            this.lastSaveTime = System.currentTimeMillis();
+        }
+        boolean ok = writeJsonToDisk(snapshot, gen);
+        synchronized (this) {
+            if (ok && SAVE_GENERATION.get() == gen) {
+                this.isDirty = false;
+            } else if (!ok) {
+                this.isDirty = true;
+            }
+            this.writeInFlight = false;
+        }
+        return ok;
+    }
+
+    private static synchronized boolean writeJsonToDisk(String jsonSnapshot, long generation) {
+        if (generation < lastWrittenGeneration) {
+            return true; // Superseded by a newer snapshot
+        }
         try {
             Path file = getConfigFilePath();
             Path parent = file.getParent();
@@ -424,7 +524,7 @@ public final class SputnikCustomTheme {
             Path backupFile = file.resolveSibling(file.getFileName().toString() + ".bak");
 
             try (Writer writer = Files.newBufferedWriter(tempFile, StandardCharsets.UTF_8)) {
-                GSON.toJson(this, writer);
+                writer.write(jsonSnapshot);
             }
 
             if (Files.exists(file)) {
@@ -439,10 +539,11 @@ public final class SputnikCustomTheme {
             } catch (Exception moveEx) {
                 Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING);
             }
-
-            this.isDirty = false;
+            lastWrittenGeneration = generation;
+            return true;
         } catch (Throwable t) {
             LOGGER.error("[Cosmonautics] Failed to persist sputnik custom theme", t);
+            return false;
         }
     }
 
@@ -454,6 +555,7 @@ public final class SputnikCustomTheme {
             try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                 SputnikCustomTheme theme = GSON.fromJson(reader, SputnikCustomTheme.class);
                 if (theme != null) {
+                    theme.ensureValidArrays();
                     theme.isDirty = false;
                     return theme;
                 }
@@ -467,6 +569,7 @@ public final class SputnikCustomTheme {
                 SputnikCustomTheme theme = GSON.fromJson(reader, SputnikCustomTheme.class);
                 if (theme != null) {
                     LOGGER.info("[Cosmonautics] Successfully restored sputnik custom theme from backup!");
+                    theme.ensureValidArrays();
                     theme.isDirty = false;
                     theme.saveToFile();
                     return theme;

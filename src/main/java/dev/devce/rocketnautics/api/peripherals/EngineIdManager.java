@@ -9,7 +9,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 public class EngineIdManager extends SavedData {
     public static final String ID = "rocketnautics_engine_ids";
-    private int nextId = 0;
+    private int nextId = 1;
 
     public static EngineIdManager getInstance(MinecraftServer server) {
         ServerLevel overworld = server.overworld();
@@ -21,9 +21,19 @@ public class EngineIdManager extends SavedData {
     public EngineIdManager() {}
 
     public synchronized int getNextId() {
+        if (nextId < 1) {
+            nextId = 1;
+        }
         int id = nextId++;
         setDirty();
         return id;
+    }
+
+    public synchronized void observeExistingId(int existingId) {
+        if (existingId >= nextId) {
+            nextId = existingId + 1;
+            setDirty();
+        }
     }
 
     public static int getNextPeripheralId(Level level) {
@@ -36,15 +46,24 @@ public class EngineIdManager extends SavedData {
         return 0;
     }
 
+    public static void observePeripheralId(Level level, int existingId) {
+        if (existingId > 0 && level instanceof ServerLevel serverLevel) {
+            MinecraftServer server = serverLevel.getServer();
+            if (server != null) {
+                getInstance(server).observeExistingId(existingId);
+            }
+        }
+    }
+
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
-        tag.putInt("nextId", nextId);
+        tag.putInt("nextId", Math.max(1, nextId));
         return tag;
     }
 
     private static EngineIdManager load(CompoundTag tag, HolderLookup.Provider provider) {
         EngineIdManager manager = new EngineIdManager();
-        manager.nextId = tag.getInt("nextId");
+        manager.nextId = Math.max(1, tag.getInt("nextId"));
         return manager;
     }
 }

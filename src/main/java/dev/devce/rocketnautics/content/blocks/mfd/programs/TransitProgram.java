@@ -72,9 +72,10 @@ public class TransitProgram implements MFDProgram {
         canvas.drawString(String.format(Locale.ROOT, "ASC %3d%%", pct), 4, 32, ready ? GOLD : CYAN_BRIGHT);
 
         if (ascent != null && ascent.valid()) {
-            int rem = (int) Math.ceil(Math.max(0.0, ascent.triggerY() - ascent.altitude()));
+            double delta = ascent.triggerY() - ascent.altitude();
+            int rem = Double.isFinite(delta) ? (int) Math.ceil(Math.max(0.0, delta)) : 0;
             canvas.drawString(rem <= 0 ? "AT TRANSIT" : "REM " + rem + "M", 4, 41, TEXT_COLOR);
-        } else if (view != null) {
+        } else if (view != null && Double.isFinite(view.threshold()) && Double.isFinite(view.altitude())) {
             int rem = (int) Math.ceil(Math.max(0.0, view.threshold() - view.altitude()));
             canvas.drawString(rem <= 0 ? "AT TRANSIT" : "REM " + rem + "M", 4, 41, MUTED_TEXT);
         } else {
@@ -83,9 +84,40 @@ public class TransitProgram implements MFDProgram {
 
         canvas.fillRect(3, 51, 58, 10, BOX_BG);
         canvas.drawRect(3, 51, 58, 10, BOX_BORDER);
+        int[] transitState = blockEntity != null ? blockEntity.getShipTransitState() : null;
+        int[] cabinState = blockEntity != null ? blockEntity.getCabinLifeSupportState() : null;
+        String tierStr = (transitState != null && transitState.length >= 1) ? "T" + transitState[0] : "";
+        String sealStr = "";
+        int sealColor = MUTED_TEXT;
+        if (cabinState != null && cabinState.length >= 2 && cabinState[0] != 0) {
+            int ord = cabinState[1];
+            if (ord == dev.devce.rocketnautics.compat.transit.CabinStatusRules.Status.SEALED.ordinal()) {
+                sealStr = "SEAL";
+                sealColor = GREEN_BRIGHT;
+            } else if (ord == dev.devce.rocketnautics.compat.transit.CabinStatusRules.Status.BREACH.ordinal()) {
+                sealStr = "LEAK";
+                sealColor = 0xFFFF3B3B;
+            } else {
+                sealStr = "O2!";
+                sealColor = GOLD;
+            }
+        }
+        boolean navReady = NavigationClient.hasActiveSession();
         if (view != null && view.ready()) {
-            canvas.drawString("DEST: " + view.targets().size(), 6, 53, GOLD);
-        } else if (NavigationClient.enabled()) {
+            canvas.drawString("DEST:" + view.targets().size(), 6, 53, GOLD);
+            if (!tierStr.isEmpty()) {
+                canvas.drawString(tierStr, 48, 53, CYAN_BRIGHT);
+            }
+        } else if (!tierStr.isEmpty() || !sealStr.isEmpty()) {
+            if (!tierStr.isEmpty()) {
+                canvas.drawString("DRV:" + tierStr, 6, 53, CYAN_BRIGHT);
+            } else {
+                canvas.drawString(navReady ? "NAV" : "STB", 6, 53, navReady ? GREEN_BRIGHT : MUTED_TEXT);
+            }
+            if (!sealStr.isEmpty()) {
+                canvas.drawString(sealStr, 39, 53, sealColor);
+            }
+        } else if (navReady) {
             canvas.drawString("NAV ARMED", 6, 53, GREEN_BRIGHT);
         } else {
             canvas.drawString("AUTO ROUTE", 6, 53, CYAN_MUTED);
@@ -94,9 +126,9 @@ public class TransitProgram implements MFDProgram {
 
     private static String resolveDimensionLabel(MFDBlockEntity blockEntity, AscentPayload ascent, NavigationPackets.View view) {
         String path = null;
-        if (ascent != null) {
+        if (ascent != null && ascent.dimension() != null) {
             path = ascent.dimension().getPath();
-        } else if (view != null) {
+        } else if (view != null && view.source() != null) {
             path = view.source().getPath();
         } else if (blockEntity != null && blockEntity.getLevel() != null) {
             path = blockEntity.getLevel().dimension().location().getPath();

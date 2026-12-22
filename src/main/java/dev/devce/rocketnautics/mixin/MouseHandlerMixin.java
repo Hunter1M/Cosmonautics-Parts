@@ -19,8 +19,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(MouseHandler.class)
 abstract class MouseHandlerMixin {
 
-    private final boolean wasOnGround = true;
-
     @Shadow private double accumulatedDX;
     @Shadow private double accumulatedDY;
     @Unique
@@ -28,7 +26,8 @@ abstract class MouseHandlerMixin {
 
     @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)
     private void rocketnautics$freeLook(CallbackInfo ci) {
-        if (dev.devce.rocketnautics.client.ui.imgui.ImGuiManager.hasInstance()) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen == null && dev.devce.rocketnautics.client.ui.imgui.ImGuiManager.hasInstance()) {
             dev.devce.rocketnautics.client.ui.imgui.ImGuiManager imgui = dev.devce.rocketnautics.client.ui.imgui.ImGuiManager.getInstance();
             if (imgui.isOpen()) {
                 this.accumulatedDX = 0;
@@ -38,7 +37,6 @@ abstract class MouseHandlerMixin {
             }
         }
 
-        Minecraft mc = Minecraft.getInstance();
         Player player = mc.player;
 
         int inv = 1;

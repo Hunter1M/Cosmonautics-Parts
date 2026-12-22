@@ -26,6 +26,16 @@ public class ExhaustRenderer {
     private static RenderType exhaustRenderType = null;
     private static RenderType rcsRenderType = null;
 
+    private static final Vector3f V_N1 = new Vector3f();
+    private static final Vector3f V_N2 = new Vector3f();
+    private static final Vector3f V_N3 = new Vector3f();
+    private static final Vector3f V_N4 = new Vector3f();
+    private static final Vector3f V_B1 = new Vector3f();
+    private static final Vector3f V_B2 = new Vector3f();
+    private static final Vector3f V_B3 = new Vector3f();
+    private static final Vector3f V_B4 = new Vector3f();
+    private static final Vector3f V_TIP = new Vector3f();
+
     public static RenderType getExhaustRenderType() {
         if (exhaustRenderType == null) {
             exhaustRenderType = RenderType.create(
@@ -36,7 +46,7 @@ public class ExhaustRenderer {
                 false,
                 true,
                 RenderType.CompositeState.builder()
-                    .setShaderState(new RenderStateShard.ShaderStateShard(() -> exhaustShader != null ? exhaustShader : net.minecraft.client.renderer.GameRenderer.getPositionColorShader()))
+                    .setShaderState(new RenderStateShard.ShaderStateShard(() -> exhaustShader != null ? exhaustShader : net.minecraft.client.renderer.GameRenderer.getPositionTexColorShader()))
                     .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
                     .setWriteMaskState(RenderStateShard.COLOR_WRITE)
                     .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
@@ -57,7 +67,7 @@ public class ExhaustRenderer {
                 false,
                 true,
                 RenderType.CompositeState.builder()
-                    .setShaderState(new RenderStateShard.ShaderStateShard(() -> rcsShader != null ? rcsShader : net.minecraft.client.renderer.GameRenderer.getPositionColorShader()))
+                    .setShaderState(new RenderStateShard.ShaderStateShard(() -> rcsShader != null ? rcsShader : net.minecraft.client.renderer.GameRenderer.getPositionTexColorShader()))
                     .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
                     .setWriteMaskState(RenderStateShard.COLOR_WRITE)
                     .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
@@ -112,15 +122,9 @@ public class ExhaustRenderer {
             return;
         }
 
-        float redMult = r;
-        float greenMult = g;
-        float blueMult = b;
-        
-        if (Math.abs(r - 1.0f) < 0.01f && Math.abs(g - 1.0f) < 0.01f && Math.abs(b - 1.0f) < 0.01f) {
-            redMult = 1.0f;
-            greenMult = 0.5f;
-            blueMult = 0.1f;
-        }
+        float redMult = Math.clamp(r, 0.0f, 1.0f);
+        float greenMult = Math.clamp(g, 0.0f, 1.0f);
+        float blueMult = Math.clamp(b, 0.0f, 1.0f);
 
         float outerStartWidth = 0.30f * scale;
         float outerBulgeWidth = 0.58f * scale;
@@ -140,45 +144,45 @@ public class ExhaustRenderer {
         float coreLength = 5.5f * activeThrottle * scale;
         drawSupersonicPlumeLayer(consumer, matrix, coreStartWidth, coreBulgeWidth, coreBulgeY, coreLength, 255, 255, 255, 220);
 
-        Vector3f t1 = new Vector3f(-0.28f * scale, -0.01f, -0.28f * scale);
-        Vector3f t2 = new Vector3f(0.28f * scale, -0.01f, -0.28f * scale);
-        Vector3f t3 = new Vector3f(0.28f * scale, -0.01f, 0.28f * scale);
-        Vector3f t4 = new Vector3f(-0.28f * scale, -0.01f, 0.28f * scale);
-        addPlumeTriangle(consumer, matrix, t1, t2, t3, 0, 0, 0.5f, 0, 0.5f, 0.1f, 255, 255, 255, 240);
-        addPlumeTriangle(consumer, matrix, t1, t3, t4, 0, 0, 0.5f, 0.1f, 0, 0.1f, 255, 255, 255, 240);
+        V_N1.set(-0.28f * scale, -0.01f, -0.28f * scale);
+        V_N2.set(0.28f * scale, -0.01f, -0.28f * scale);
+        V_N3.set(0.28f * scale, -0.01f, 0.28f * scale);
+        V_N4.set(-0.28f * scale, -0.01f, 0.28f * scale);
+        addPlumeTriangle(consumer, matrix, V_N1, V_N2, V_N3, 0, 0, 0.5f, 0, 0.5f, 0.1f, 255, 255, 255, 240);
+        addPlumeTriangle(consumer, matrix, V_N1, V_N3, V_N4, 0, 0, 0.5f, 0.1f, 0, 0.1f, 255, 255, 255, 240);
     }
 
     private static void drawSupersonicPlumeLayer(VertexConsumer consumer, Matrix4f matrix, 
                                                  float startWidth, float bulgeWidth, float bulgeY, float length, 
                                                  int r, int g, int b, int a) {
-        Vector3f n1 = new Vector3f(-startWidth, 0.0f, -startWidth);
-        Vector3f n2 = new Vector3f(startWidth, 0.0f, -startWidth);
-        Vector3f n3 = new Vector3f(startWidth, 0.0f, startWidth);
-        Vector3f n4 = new Vector3f(-startWidth, 0.0f, startWidth);
+        V_N1.set(-startWidth, 0.0f, -startWidth);
+        V_N2.set(startWidth, 0.0f, -startWidth);
+        V_N3.set(startWidth, 0.0f, startWidth);
+        V_N4.set(-startWidth, 0.0f, startWidth);
 
-        Vector3f b1 = new Vector3f(-bulgeWidth, bulgeY, -bulgeWidth);
-        Vector3f b2 = new Vector3f(bulgeWidth, bulgeY, -bulgeWidth);
-        Vector3f b3 = new Vector3f(bulgeWidth, bulgeY, bulgeWidth);
-        Vector3f b4 = new Vector3f(-bulgeWidth, bulgeY, bulgeWidth);
+        V_B1.set(-bulgeWidth, bulgeY, -bulgeWidth);
+        V_B2.set(bulgeWidth, bulgeY, -bulgeWidth);
+        V_B3.set(bulgeWidth, bulgeY, bulgeWidth);
+        V_B4.set(-bulgeWidth, bulgeY, bulgeWidth);
 
-        Vector3f tip = new Vector3f(0.0f, -length, 0.0f);
+        V_TIP.set(0.0f, -length, 0.0f);
 
-        addPlumeTriangle(consumer, matrix, n1, n2, b2, 0.0f, 0.0f, 0.25f, 0.0f, 0.25f, 0.2f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, n1, b2, b1, 0.0f, 0.0f, 0.25f, 0.2f, 0.0f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N1, V_N2, V_B2, 0.0f, 0.0f, 0.25f, 0.0f, 0.25f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N1, V_B2, V_B1, 0.0f, 0.0f, 0.25f, 0.2f, 0.0f, 0.2f, r, g, b, a);
 
-        addPlumeTriangle(consumer, matrix, n2, n3, b3, 0.25f, 0.0f, 0.5f, 0.0f, 0.5f, 0.2f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, n2, b3, b2, 0.25f, 0.0f, 0.5f, 0.2f, 0.25f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N2, V_N3, V_B3, 0.25f, 0.0f, 0.5f, 0.0f, 0.5f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N2, V_B3, V_B2, 0.25f, 0.0f, 0.5f, 0.2f, 0.25f, 0.2f, r, g, b, a);
 
-        addPlumeTriangle(consumer, matrix, n3, n4, b4, 0.5f, 0.0f, 0.75f, 0.0f, 0.75f, 0.2f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, n3, b4, b3, 0.5f, 0.0f, 0.75f, 0.2f, 0.5f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N3, V_N4, V_B4, 0.5f, 0.0f, 0.75f, 0.0f, 0.75f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N3, V_B4, V_B3, 0.5f, 0.0f, 0.75f, 0.2f, 0.5f, 0.2f, r, g, b, a);
 
-        addPlumeTriangle(consumer, matrix, n4, n1, b1, 0.75f, 0.0f, 1.0f, 0.0f, 1.0f, 0.2f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, n4, b1, b4, 0.75f, 0.0f, 1.0f, 0.2f, 0.75f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N4, V_N1, V_B1, 0.75f, 0.0f, 1.0f, 0.0f, 1.0f, 0.2f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N4, V_B1, V_B4, 0.75f, 0.0f, 1.0f, 0.2f, 0.75f, 0.2f, r, g, b, a);
 
-        addPlumeTriangle(consumer, matrix, b1, b2, tip, 0.0f, 0.2f, 0.25f, 0.2f, 0.125f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, b2, b3, tip, 0.25f, 0.2f, 0.5f, 0.2f, 0.375f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, b3, b4, tip, 0.5f, 0.2f, 0.75f, 0.2f, 0.625f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, b4, b1, tip, 0.75f, 0.2f, 1.0f, 0.2f, 0.875f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_B1, V_B2, V_TIP, 0.0f, 0.2f, 0.25f, 0.2f, 0.125f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_B2, V_B3, V_TIP, 0.25f, 0.2f, 0.5f, 0.2f, 0.375f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_B3, V_B4, V_TIP, 0.5f, 0.2f, 0.75f, 0.2f, 0.625f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_B4, V_B1, V_TIP, 0.75f, 0.2f, 1.0f, 0.2f, 0.875f, 1.0f, r, g, b, a);
     }
 
     public static void renderIonPlume(PoseStack ms, MultiBufferSource buffer, float throttle, Direction direction) {
@@ -205,43 +209,29 @@ public class ExhaustRenderer {
         drawExpandingPlumeLayer(consumer, matrix, 0.25f, endWidth * 0.70f, length * 0.85f, 220, 255, 255, 240);
     }
 
-    private static void drawStandardPlumeLayer(VertexConsumer consumer, Matrix4f matrix, float halfWidth, float length, int r, int g, int b, int a) {
-        Vector3f p1 = new Vector3f(-halfWidth, 0.0f, -halfWidth);
-        Vector3f p2 = new Vector3f(halfWidth, 0.0f, -halfWidth);
-        Vector3f p3 = new Vector3f(halfWidth, 0.0f, halfWidth);
-        Vector3f p4 = new Vector3f(-halfWidth, 0.0f, halfWidth);
-
-        Vector3f tip = new Vector3f(0.0f, -length, 0.0f);
-
-        addPlumeTriangle(consumer, matrix, p1, p2, tip, 0.0f, 0.0f, 0.25f, 0.0f, 0.125f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, p2, p3, tip, 0.25f, 0.0f, 0.5f, 0.0f, 0.375f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, p3, p4, tip, 0.5f, 0.0f, 0.75f, 0.0f, 0.625f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, p4, p1, tip, 0.75f, 0.0f, 1.0f, 0.0f, 0.875f, 1.0f, r, g, b, a);
-    }
-
     private static void drawExpandingPlumeLayer(VertexConsumer consumer, Matrix4f matrix, float startHalfWidth, float maxHalfWidth, float length, int r, int g, int b, int a) {
         float startWidth = startHalfWidth;
-        Vector3f p1 = new Vector3f(-startWidth, 0.0f, -startWidth);
-        Vector3f p2 = new Vector3f(startWidth, 0.0f, -startWidth);
-        Vector3f p3 = new Vector3f(startWidth, 0.0f, startWidth);
-        Vector3f p4 = new Vector3f(-startWidth, 0.0f, startWidth);
+        V_N1.set(-startWidth, 0.0f, -startWidth);
+        V_N2.set(startWidth, 0.0f, -startWidth);
+        V_N3.set(startWidth, 0.0f, startWidth);
+        V_N4.set(-startWidth, 0.0f, startWidth);
 
-        Vector3f t1 = new Vector3f(-maxHalfWidth, -length, -maxHalfWidth);
-        Vector3f t2 = new Vector3f(maxHalfWidth, -length, -maxHalfWidth);
-        Vector3f t3 = new Vector3f(maxHalfWidth, -length, maxHalfWidth);
-        Vector3f t4 = new Vector3f(-maxHalfWidth, -length, maxHalfWidth);
+        V_B1.set(-maxHalfWidth, -length, -maxHalfWidth);
+        V_B2.set(maxHalfWidth, -length, -maxHalfWidth);
+        V_B3.set(maxHalfWidth, -length, maxHalfWidth);
+        V_B4.set(-maxHalfWidth, -length, maxHalfWidth);
 
-        addPlumeTriangle(consumer, matrix, p1, p2, t2, 0.0f, 0.0f, 0.25f, 0.0f, 0.25f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, p1, t2, t1, 0.0f, 0.0f, 0.25f, 1.0f, 0.0f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N1, V_N2, V_B2, 0.0f, 0.0f, 0.25f, 0.0f, 0.25f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N1, V_B2, V_B1, 0.0f, 0.0f, 0.25f, 1.0f, 0.0f, 1.0f, r, g, b, a);
 
-        addPlumeTriangle(consumer, matrix, p2, p3, t3, 0.25f, 0.0f, 0.5f, 0.0f, 0.5f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, p2, t3, t2, 0.25f, 0.0f, 0.5f, 1.0f, 0.25f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N2, V_N3, V_B3, 0.25f, 0.0f, 0.5f, 0.0f, 0.5f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N2, V_B3, V_B2, 0.25f, 0.0f, 0.5f, 1.0f, 0.25f, 1.0f, r, g, b, a);
 
-        addPlumeTriangle(consumer, matrix, p3, p4, t4, 0.5f, 0.0f, 0.75f, 0.0f, 0.75f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, p3, t4, t3, 0.5f, 0.0f, 0.75f, 1.0f, 0.5f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N3, V_N4, V_B4, 0.5f, 0.0f, 0.75f, 0.0f, 0.75f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N3, V_B4, V_B3, 0.5f, 0.0f, 0.75f, 1.0f, 0.5f, 1.0f, r, g, b, a);
 
-        addPlumeTriangle(consumer, matrix, p4, p1, t1, 0.75f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, r, g, b, a);
-        addPlumeTriangle(consumer, matrix, p4, t1, t4, 0.75f, 0.0f, 1.0f, 1.0f, 0.75f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N4, V_N1, V_B1, 0.75f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, r, g, b, a);
+        addPlumeTriangle(consumer, matrix, V_N4, V_B1, V_B4, 0.75f, 0.0f, 1.0f, 1.0f, 0.75f, 1.0f, r, g, b, a);
     }
 
     private static void addPlumeTriangle(VertexConsumer consumer, Matrix4f matrix, 

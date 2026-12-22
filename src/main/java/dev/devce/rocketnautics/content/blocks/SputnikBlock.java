@@ -53,6 +53,16 @@ public class SputnikBlock extends BaseEntityBlock implements IBE<SputnikBlockEnt
     }
 
     @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable net.minecraft.world.entity.LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (!level.isClientSide && placer instanceof Player player
+                && level.getBlockEntity(pos) instanceof SputnikBlockEntity sputnik) {
+            sputnik.setOwnerUuid(player.getUUID());
+            sputnik.setChanged();
+        }
+    }
+
+    @Override
     protected MapCodec<? extends BaseEntityBlock> codec() {
         return CODEC;
     }
@@ -102,8 +112,7 @@ public class SputnikBlock extends BaseEntityBlock implements IBE<SputnikBlockEnt
     private static boolean isWrench(ItemStack stack) {
         if (stack.isEmpty()) return false;
         return com.simibubi.create.AllItems.WRENCH.isIn(stack)
-                || stack.is(net.minecraft.tags.ItemTags.create(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("c", "tools/wrench")))
-                || stack.is(net.minecraft.tags.ItemTags.create(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("forge", "tools/wrench")));
+                || stack.is(net.minecraft.tags.ItemTags.create(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("c", "tools/wrench")));
     }
 
     @Override
@@ -138,12 +147,6 @@ public class SputnikBlock extends BaseEntityBlock implements IBE<SputnikBlockEnt
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (!state.is(newState.getBlock())) {
-            if (!level.isClientSide() && level.getBlockEntity(pos) instanceof SputnikBlockEntity sputnik) {
-                dev.devce.rocketnautics.content.blocks.sputnik_link.SputnikLinkManager.onSputnikRemoved(sputnik.getSputnikId());
-                dev.devce.rocketnautics.content.sputnik.comms.SputnikCommsManager.onSputnikRemoved(sputnik.getSputnikId());
-            }
-            super.onRemove(state, level, pos, newState, isMoving);
-        }
+        super.onRemove(state, level, pos, newState, isMoving);
     }
 }

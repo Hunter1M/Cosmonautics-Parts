@@ -10,17 +10,63 @@ This project is a derivative of Create: Cosmonautics
 (originally by webyep-art, M_W_K, and the CosmonauticsTeam contributors),
 also distributed under the GNU General Public License v3.0.
 
-This project also incorporates planetary transit, star-map navigation,
-ascent HUD, and ship-transfer components derived from Ad Astra: Lunar Transit:
-  MIT License, Copyright (c) 2026 Amta
+--------------------------------------------------------------------------------
+MIT-LICENSED THIRD-PARTY COMPONENTS
+--------------------------------------------------------------------------------
+
+1. Ad Astra: Lunar Transit (planetary transit, star-map navigation, ascent HUD,
+   and ship-transfer components):
+   MIT License, Copyright (c) 2026 Amta
+
+2. Dimensional Sable (bundled via NeoForge Jar-in-Jar for cross-dimension Sable
+   sub-level warping; https://github.com/hollow-egg/Dimensional-Sable):
+   MIT License, Copyright (c) Hollow_Egg
+
+3. Advanced Rocketry (select sound effects airhissloop.ogg, buttonblipa.ogg,
+   gravityohhh.ogg, electricshocksmall.ogg, laserdrill.ogg, railgunbang.ogg,
+   basiclasergun.ogg, and adapted models/textures/concepts):
+   MIT License, Copyright (c) 2017 Advanced Rocketry Contributors (zmaster587)
+
+4. Create Aeronautics: Mekanism Compatibility
+   (https://github.com/2b2m-org/CreateAeronauticsMekanismCompat; mounted
+   Mekanism Fluid Tank, Energy Cube, and transmitter rendering/update helpers):
+   MIT License, Copyright (c) 2026 2b2m
+
+5. Third-party libraries shaded/bundled in release artifacts:
+   - Registrate (MIT License, Copyright (c) tterrag)
+   - imgui-java (MIT License, Copyright (c) SpaiR)
+   - Dear ImGui (MIT License, Copyright (c) 2014-2024 Omar Cornut)
+   - LuaJ (MIT License, Copyright (c) 2007-2013 Luaj.org)
+   - Lua 5.2 (MIT License, Copyright (C) 1994-2013 Lua.org, PUC-Rio.)
+
+Each of the above MIT-licensed components is provided under the following terms:
+
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal
   in the Software without restriction, including without limitation the rights
   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
   copies of the Software, and to permit persons to whom the Software is
   furnished to do so, subject to the following conditions:
+
   The above copyright notice and this permission notice shall be included in all
   copies or substantial portions of the Software.
 
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+--------------------------------------------------------------------------------
+CREATIVE COMMONS AUDIO ATTRIBUTION
+--------------------------------------------------------------------------------
+
+"Brittle Rille" (brittle_rille.ogg) by Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+--------------------------------------------------------------------------------
 The combined work is distributed under the GNU General Public License v3.0.
 See the LICENSE file for the full license text.

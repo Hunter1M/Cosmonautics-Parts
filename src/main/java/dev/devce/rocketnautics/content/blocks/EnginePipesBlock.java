@@ -39,14 +39,16 @@ public class EnginePipesBlock extends DirectionalBlock implements IWrenchable, I
         BlockState newState = state.setValue(PIPE_TYPE, nextType);
         level.setBlock(pos, newState, 3);
 
-        // Update parent ThrusterMountBlockEntity if present
+        // Update parent ThrusterMountBlockEntity if it actually owns this pipe position
         Direction facing = state.getValue(FACING);
         BlockPos mountPos = pos.relative(facing.getOpposite());
-        if (level.getBlockEntity(mountPos) instanceof ThrusterMountBlockEntity mountBe) {
+        if (level.getBlockEntity(mountPos) instanceof ThrusterMountBlockEntity mountBe
+                && mountBe.getBlockState().getValue(ThrusterMountBlock.FACING).getOpposite() == facing) {
             mountBe.pipeType = nextType;
             mountBe.setChanged();
             mountBe.sendData();
         }
+        IWrenchable.playRotateSound(level, pos);
 
         return InteractionResult.SUCCESS;
     }

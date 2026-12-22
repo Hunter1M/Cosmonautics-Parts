@@ -40,15 +40,14 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
     private float rotorAngle = 0f;
     private float prevRotorAngle = 0f;
     private float rotorSpeed = 0f;
-    private float targetRotorSpeed = 0f;
 
     private float gimbalTiltX = 0f;
     private float prevGimbalTiltX = 0f;
     private float gimbalTiltZ = 0f;
     private float prevGimbalTiltZ = 0f;
 
-    private float targetGimbalTiltX = 0f;
-    private float targetGimbalTiltZ = 0f;
+    private volatile float targetGimbalTiltX = 0f;
+    private volatile float targetGimbalTiltZ = 0f;
 
     private int syncCooldown = 0;
     private float lastSyncedTiltX = 0f;
@@ -60,7 +59,7 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
     public static final int ENERGY_CAPACITY = 10000;
 
     private final dev.devce.rocketnautics.content.energy.CustomEnergyStorage energyStorage = 
-            new dev.devce.rocketnautics.content.energy.CustomEnergyStorage(ENERGY_CAPACITY, 500);
+            new dev.devce.rocketnautics.content.energy.CustomEnergyStorage(ENERGY_CAPACITY, 500, 0, this::setChanged);
 
     public net.neoforged.neoforge.energy.IEnergyStorage getEnergyStorage(@org.jetbrains.annotations.Nullable Direction side) {
         return energyStorage;
@@ -125,13 +124,14 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
 
         if (level != null && !level.isClientSide && active) {
             energyStorage.extractEnergyInternal(ENERGY_CONSUMPTION_RATE);
+            setChanged();
             if (energyStorage.getEnergyStored() < ENERGY_CONSUMPTION_RATE) {
                 active = false;
             }
         }
 
-        targetRotorSpeed = active ? 40.0f : 0.0f;
-        rotorSpeed = Mth.lerp(0.05f, rotorSpeed, targetRotorSpeed);
+        float desiredSpeed = active ? 40.0f : 0.0f;
+        rotorSpeed = Mth.lerp(0.05f, rotorSpeed, desiredSpeed);
 
         if (rotorSpeed > 0.01f) {
             rotorAngle = (rotorAngle + rotorSpeed) % 360.0f;
@@ -147,27 +147,38 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
 
         if (level != null && !level.isClientSide) {
             syncCooldown++;
-            boolean tiltChanged = Math.abs(targetGimbalTiltX - lastSyncedTiltX) > 0.3f || Math.abs(targetGimbalTiltZ - lastSyncedTiltZ) > 0.3f;
-            boolean energyChanged = Math.abs(energyStorage.getEnergyStored() - lastSyncedEnergy) >= 50;
-            if (syncCooldown >= 10 || tiltChanged || energyChanged) {
+            boolean tiltChanged = Math.abs(targetGimbalTiltX - lastSyncedTiltX) > 0.5f || Math.abs(targetGimbalTiltZ - lastSyncedTiltZ) > 0.5f;
+            boolean energyChanged = Math.abs(energyStorage.getEnergyStored() - lastSyncedEnergy) >= 500;
+            if (syncCooldown >= 20 && (tiltChanged || energyChanged)) {
                 lastSyncedTiltX = targetGimbalTiltX;
                 lastSyncedTiltZ = targetGimbalTiltZ;
                 lastSyncedEnergy = energyStorage.getEnergyStored();
                 sendData();
                 syncCooldown = 0;
             }
+            // Publish immutable snapshot for physics callback thread safety (M-32)
+            Direction facing = getBlockState().hasProperty(GyrodyneBlock.FACING)
+                    ? getBlockState().getValue(GyrodyneBlock.FACING)
+                    : Direction.UP;
+            double strength = RocketConfig.SERVER.gyrodyneStrength.getAsDouble();
+            boolean inSpace = dev.devce.rocketnautics.compat.transit.TransitCompat.isSpace(level);
+            physicsSnapshot = new PhysicsSnapshot(getMode(), isActive(), facing, strength, level.getSunAngle(1.0f), inSpace);
         }
     }
 
+    private record PhysicsSnapshot(GyrodyneMode mode, boolean active, Direction facing, double baseStrength, float sunAngle, boolean inSpace) {}
+    private volatile PhysicsSnapshot physicsSnapshot = new PhysicsSnapshot(GyrodyneMode.OFF, false, Direction.UP, 1.0, 0.0f, false);
+
     // Attitude tracking for HOLD mode
-    private Quaterniond holdOrientation = null;
-    private GyrodyneMode lastMode = GyrodyneMode.OFF;
+    private volatile Quaterniond holdOrientation = null;
+    private volatile GyrodyneMode lastMode = GyrodyneMode.OFF;
 
     @Override
     public void sable$physicsTick(ServerSubLevel subLevel, RigidBodyHandle handle, double timeStep) {
-        GyrodyneMode currentMode = getMode();
+        PhysicsSnapshot snap = physicsSnapshot;
+        GyrodyneMode currentMode = snap.mode();
 
-        if (!isActive()) {
+        if (!snap.active()) {
             targetGimbalTiltX = 0f;
             targetGimbalTiltZ = 0f;
             holdOrientation = null;
@@ -179,17 +190,16 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
         if (mass <= 0) return;
 
         Quaterniond shipOrientation = new Quaterniond(subLevel.logicalPose().orientation());
-        Direction facing = getBlockState().hasProperty(GyrodyneBlock.FACING)
-                ? getBlockState().getValue(GyrodyneBlock.FACING)
-                : Direction.UP;
+        Direction facing = snap.facing();
 
         Quaterniond blockFacingRot = getFacingRotation(facing);
         Quaterniond blockWorldOrientation = new Quaterniond(shipOrientation).mul(blockFacingRot);
 
-        handle.getAngularVelocity(tempAngVel);
-        Vector3d localAngVel = blockWorldOrientation.transformInverse(new Vector3d(tempAngVel));
+        Vector3d angVel = new Vector3d();
+        handle.getAngularVelocity(angVel);
+        Vector3d localAngVel = blockWorldOrientation.transformInverse(new Vector3d(angVel));
 
-        double baseStrength = RocketConfig.SERVER.gyrodyneStrength.getAsDouble();
+        double baseStrength = snap.baseStrength();
         double massScale = Math.max(1.0, Math.sqrt(mass / 30.0));
 
         double kp = 30.0;  // Proportional stiffness for directional alignment / attitude hold
@@ -336,11 +346,11 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
                 yield h.lengthSquared() > 1e-4 ? h.normalize() : new Vector3d(0, 0, 1);
             }
             case SUN -> {
-                if (level != null) {
-                    float sunAngle = level.getSunAngle(1.0f);
-                    yield new Vector3d(Math.sin(sunAngle), Math.cos(sunAngle), 0.2).normalize();
+                PhysicsSnapshot s = physicsSnapshot;
+                if (s.inSpace()) {
+                    yield new Vector3d(0, 1, 0);
                 }
-                yield new Vector3d(0.5, 0.8, 0.3).normalize();
+                yield new Vector3d(Math.sin(s.sunAngle()), Math.cos(s.sunAngle()), 0.0).normalize();
             }
             default -> null;
         };
@@ -392,9 +402,11 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
     public void onLoad() {
         super.onLoad();
         if (level != null && !level.isClientSide) {
-            if (peripheralId == -1) {
+            if (peripheralId <= 0) {
                 peripheralId = EngineIdManager.getNextPeripheralId(level);
                 notifyUpdate();
+            } else {
+                EngineIdManager.observePeripheralId(level, peripheralId);
             }
             PeripheralRegistry.register(level, this);
         }
@@ -472,9 +484,15 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
 
     @Override
     public void writeValues(String key, double... values) {
-        if (values != null && values.length > 0) {
-            writeValue(key, values[0]);
+        if (values == null || values.length == 0) return;
+        if ("gimbal".equalsIgnoreCase(key)) {
+            double pitch = Double.isFinite(values[0]) ? Math.clamp(values[0], -1.0, 1.0) : 0.0;
+            double yaw = values.length > 1 && Double.isFinite(values[1]) ? Math.clamp(values[1], -1.0, 1.0) : 0.0;
+            targetGimbalTiltX = (float) (pitch * 45.0);
+            targetGimbalTiltZ = (float) (yaw * 45.0);
+            return;
         }
+        writeValue(key, values[0]);
     }
 
     @Override
@@ -509,6 +527,14 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
         tag.putFloat("TargetTiltZ", targetGimbalTiltZ);
         tag.putFloat("RotorSpeed", rotorSpeed);
         tag.putInt("Energy", energyStorage.getEnergyStored());
+        if (holdOrientation != null) {
+            tag.putDouble("HoldQX", holdOrientation.x);
+            tag.putDouble("HoldQY", holdOrientation.y);
+            tag.putDouble("HoldQZ", holdOrientation.z);
+            tag.putDouble("HoldQW", holdOrientation.w);
+            tag.putBoolean("HasHoldQ", true);
+        }
+        tag.putInt("LastModeOrd", lastMode.ordinal());
     }
 
     @Override
@@ -527,6 +553,16 @@ public class GyrodyneBlockEntity extends SmartBlockEntity implements BlockEntity
         }
         if (tag.contains("Energy")) {
             energyStorage.setEnergy(tag.getInt("Energy"));
+        }
+        if (tag.getBoolean("HasHoldQ")) {
+            holdOrientation = new Quaterniond(
+                    tag.getDouble("HoldQX"), tag.getDouble("HoldQY"),
+                    tag.getDouble("HoldQZ"), tag.getDouble("HoldQW"));
+        }
+        if (tag.contains("LastModeOrd")) {
+            int ord = tag.getInt("LastModeOrd");
+            GyrodyneMode[] vals = GyrodyneMode.values();
+            if (ord >= 0 && ord < vals.length) lastMode = vals[ord];
         }
     }
 

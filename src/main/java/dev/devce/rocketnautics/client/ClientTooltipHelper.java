@@ -28,9 +28,9 @@ public class ClientTooltipHelper {
 
         boolean shift = Screen.hasShiftDown();
 
-        tooltip.add(Component.literal("Hold [").withStyle(ChatFormatting.DARK_GRAY)
-            .append(Component.literal("Shift").withStyle(shift ? ChatFormatting.WHITE : ChatFormatting.GRAY))
-            .append(Component.literal("] for Summary").withStyle(ChatFormatting.DARK_GRAY)));
+        tooltip.add(Component.translatable("rocketnautics.tooltip.hold_shift",
+            Component.literal("Shift").withStyle(shift ? ChatFormatting.WHITE : ChatFormatting.GRAY))
+            .withStyle(ChatFormatting.DARK_GRAY));
 
         if (shift) {
             if (hasFunny) {

@@ -74,133 +74,76 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
         super.tick();
         if (level == null) return;
 
+        // Runtime limit update for "Break Barrier" command
+        int targetMax = RocketConfig.SERVER.brokenBarrier.get() ? 100 : 20;
+        if (thrustPower.getValue() > targetMax) {
+            thrustPower.between(1, targetMax);
+            thrustPower.setValue(targetMax);
+        } else if (targetMax == 100 && level.getGameTime() % 20 == 0) {
+            thrustPower.between(1, targetMax);
+        }
+
+        if (!level.isClientSide) {
+            updateServerState();
+        }
+        boolean active = currentlyBurning;
+
         Direction facing = getThrustDirection();
         thrust.withOffset(new Vec3(0.5, 0.5, 0.5).add(facing.getStepX() * 0.5, facing.getStepY() * 0.5, facing.getStepZ() * 0.5));
         thrust.update(
                 (float) (thrustPower.getValue() * 50.0f),
-                currentlyBurning ? 1.0f : 0.0f,
+                active ? 1.0f : 0.0f,
                 new Vec3(facing.getStepX(), facing.getStepY(), facing.getStepZ()),
-                isActive()
+                active
         );
 
-        // Runtime limit update for "Break Barrier" command
-        int targetMax = RocketConfig.SERVER.brokenBarrier.get() ? 100 : 20;
-        if (thrustPower.getValue() > targetMax || (targetMax == 100 && thrustPower.getValue() <= 20 && level.getGameTime() % 20 == 0)) {
-             thrustPower.between(1, targetMax);
-        }
+        if (level.isClientSide() && active) {
+            RandomSource random = level.getRandom();
+            int power = thrustPower.getValue();
+            int visualPower = Math.min(200, (int) (power * 14.25f));
+            Direction nozzle = getThrustDirection();
+            double x = worldPosition.getX() + 0.5 + nozzle.getStepX() * 0.7;
+            double y = worldPosition.getY() + 0.5 + nozzle.getStepY() * 0.7;
+            double z = worldPosition.getZ() + 0.5 + nozzle.getStepZ() * 0.7;
+            Vec3 start = new Vec3(x, y, z);
+            double maxSearchDist = 48.0;
+            Vec3 end = start.add(nozzle.getStepX() * maxSearchDist, nozzle.getStepY() * maxSearchDist, nozzle.getStepZ() * maxSearchDist);
 
-        boolean active = isActive();
-        if (!level.isClientSide) {
-            if (active != currentlyBurning) {
-                currentlyBurning = active;
-                sendData();
+            Level clipLevel = ThrusterClientHelper.getClientLevel();
+            if (clipLevel == null) clipLevel = level;
+            Vec3 worldStart = start;
+            Vec3 worldEnd = end;
+            dev.ryanhcode.sable.sublevel.SubLevel ship = dev.ryanhcode.sable.Sable.HELPER.getContaining(level, worldPosition);
+            if (ship != null) {
+                worldStart = dev.ryanhcode.sable.Sable.HELPER.projectOutOfSubLevel(level, start);
+                worldEnd = dev.ryanhcode.sable.Sable.HELPER.projectOutOfSubLevel(level, end);
             }
-        }
 
-        if (level.isClientSide()) {
-            updateSound();
-
-            if (active) {
-                BlockPos fuelPos = findFuelPos();
-                if (fuelPos != null) {
-                    for (int i = 0; i < 2; i++) {
-                        double fx = fuelPos.getX() + level.random.nextDouble();
-                        double fy = fuelPos.getY() + level.random.nextDouble();
-                        double fz = fuelPos.getZ() + level.random.nextDouble();
-                        level.addParticle(ParticleTypes.FLAME, fx, fy, fz, 0, 0, 0);
-                    }
-                }
-
-                Direction nozzle = getThrustDirection();
-                double x = worldPosition.getX() + 0.5 + nozzle.getStepX() * 0.7;
-                double y = worldPosition.getY() + 0.5 + nozzle.getStepY() * 0.7;
-                double z = worldPosition.getZ() + 0.5 + nozzle.getStepZ() * 0.7;
-
-                RandomSource random = level.getRandom();
-                int power = thrustPower.getValue();
-                int visualPower = (int)(power * 14.25f);
-
-                Vec3 start = new Vec3(x, y, z);
-                double maxSearchDist = 64.0;
-                Vec3 end = start.add(nozzle.getStepX() * maxSearchDist, nozzle.getStepY() * maxSearchDist, nozzle.getStepZ() * maxSearchDist);
-
-                Level clipLevel = ThrusterClientHelper.getClientLevel();
-                if (clipLevel == null) {
-                    clipLevel = level;
-                }
-                Vec3 worldStart = start;
-                Vec3 worldEnd = end;
-
-                dev.ryanhcode.sable.sublevel.SubLevel ship = (dev.ryanhcode.sable.sublevel.SubLevel) dev.ryanhcode.sable.Sable.HELPER
-                        .getContaining(level, worldPosition);
-                if (ship != null) {
-                    worldStart = dev.ryanhcode.sable.Sable.HELPER.projectOutOfSubLevel(level, start);
-                    worldEnd = dev.ryanhcode.sable.Sable.HELPER.projectOutOfSubLevel(level, end);
-                }
-
-                Vec3 currentStart = worldStart;
-                net.minecraft.world.phys.BlockHitResult hit = null;
-                for (int attempt = 0; attempt < 3; attempt++) {
-                    hit = clipLevel.clip(new net.minecraft.world.level.ClipContext(
-                            currentStart, worldEnd, net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                            net.minecraft.world.level.ClipContext.Fluid.NONE,
-                            net.minecraft.world.phys.shapes.CollisionContext.empty()));
-
-                    if (hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) {
-                        break;
-                    }
-
-                    BlockPos hitBlockPos = hit.getBlockPos();
-                    if (ship == null && hitBlockPos.equals(worldPosition)) {
-                        currentStart = hit.getLocation().add(nozzle.getStepX() * 0.1, nozzle.getStepY() * 0.1, nozzle.getStepZ() * 0.1);
-                    } else {
-                        break;
-                    }
-                }
-
-                double hitDist = maxSearchDist;
-                boolean hitBlock = false;
-                Vec3 hitPos = worldEnd;
-                if (hit != null && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
-                    hitDist = worldStart.distanceTo(hit.getLocation());
-                    hitBlock = true;
-                    hitPos = hit.getLocation();
-                }
-
-                // Spawn exhaust particles based on power and distance
-                int plumeCount = 1 + (visualPower / 4);
-                float boost = 1.0f + (getFlow() * 0.5f);
-                float actualSpeedMult = (float)Math.min(1.2f, hitDist / 10.0);
-
-                for (int i = 0; i < plumeCount; i++) {
-                    double speedX = nozzle.getStepX() * (2.0 + random.nextDouble() * 2.0) * boost * actualSpeedMult + (random.nextDouble() - 0.5) * 0.4;
-                    double speedY = nozzle.getStepY() * (2.0 + random.nextDouble() * 2.0) * boost * actualSpeedMult + (random.nextDouble() - 0.5) * 0.4;
-                    double speedZ = nozzle.getStepZ() * (2.0 + random.nextDouble() * 2.0) * boost * actualSpeedMult + (random.nextDouble() - 0.5) * 0.4;
-
-                    // Legacy flame particles are disabled in favor of the custom 3D GPU-shaded exhaust plume.
-                    // var particle = (ignitionTicks < getWarmupTime() / 2) ?
-                    //         RocketParticles.PLUME.get() :
-                    //         RocketParticles.PLASMA.get();
-                    // level.addParticle(particle, x, y, z, speedX, speedY, speedZ);
-                }
-
-                if (hitBlock && random.nextFloat() < (visualPower / 50.0f)) {
-                    for (int i = 0; i < (1 + visualPower / 5); i++) {
-                        Vec3 normal = new Vec3(hit.getDirection().getStepX(), hit.getDirection().getStepY(), hit.getDirection().getStepZ());
-                        Vec3 randomDir = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).normalize();
-                        Vec3 spreadDir = randomDir.subtract(normal.scale(randomDir.dot(normal))).normalize();
-                        double speed = 0.5 + random.nextDouble() * 1.5;
-                        clipLevel.addParticle(RocketParticles.JET_SMOKE.get(), hitPos.x, hitPos.y, hitPos.z, spreadDir.x * speed, spreadDir.y * speed, spreadDir.z * speed);
-                    }
+            Vec3 currentStart = worldStart;
+            net.minecraft.world.phys.BlockHitResult hit = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                hit = clipLevel.clip(new net.minecraft.world.level.ClipContext(
+                        currentStart, worldEnd, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                        net.minecraft.world.level.ClipContext.Fluid.NONE,
+                        net.minecraft.world.phys.shapes.CollisionContext.empty()));
+                if (hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) break;
+                if (ship == null && hit.getBlockPos().equals(worldPosition)) {
+                    currentStart = hit.getLocation().add(nozzle.getStepX() * 0.1, nozzle.getStepY() * 0.1, nozzle.getStepZ() * 0.1);
+                } else {
+                    break;
                 }
             }
-        }
 
-        if (active) {
-            if (ignitionTicks < 100) ignitionTicks++;
-        } else {
-            if (ignitionTicks > 0) {
-                ignitionTicks--;
+            if (hit != null && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && random.nextFloat() < Math.min(1.0f, visualPower / 50.0f)) {
+                Vec3 hitPos = hit.getLocation();
+                int dustCount = Math.min(12, 1 + visualPower / 20);
+                Vec3 normal = new Vec3(hit.getDirection().getStepX(), hit.getDirection().getStepY(), hit.getDirection().getStepZ());
+                for (int i = 0; i < dustCount; i++) {
+                    Vec3 randomDir = new Vec3(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).normalize();
+                    Vec3 spreadDir = randomDir.subtract(normal.scale(randomDir.dot(normal))).normalize();
+                    double speed = 0.5 + random.nextDouble() * 1.5;
+                    clipLevel.addParticle(RocketParticles.JET_SMOKE.get(), hitPos.x, hitPos.y, hitPos.z, spreadDir.x * speed, spreadDir.y * speed, spreadDir.z * speed);
+                }
             }
         }
 
@@ -210,31 +153,76 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
         }
     }
 
+    private void updateServerState() {
+        boolean wasBurning = currentlyBurning;
+        boolean redstonePowered = getBlockState().getValue(BoosterThrusterBlock.POWERED);
+        boolean wantsRun = redstonePowered || computerActive;
+
+        if (isSpent && !wantsRun) {
+            // Allow reusing a spent booster after cycling power off
+            isSpent = false;
+            ignited = false;
+            notifyUpdate();
+        }
+
+        if (isSpent) {
+            currentlyBurning = false;
+        } else if (ignited && fuelTicks > 0) {
+            currentlyBurning = true;
+        } else if (!ignited) {
+            if (wantsRun && consumeSolidFuelBlock()) {
+                ignited = true;
+                currentlyBurning = true;
+            } else {
+                currentlyBurning = false;
+            }
+        } else {
+            if (consumeSolidFuelBlock()) {
+                currentlyBurning = true;
+            } else {
+                isSpent = true;
+                currentlyBurning = false;
+            }
+        }
+
+        if (wasBurning != currentlyBurning) {
+            notifyUpdate();
+            setChanged();
+        }
+    }
+
     private void handleHeat() {
         Direction nozzle = getThrustDirection();
         int power = thrustPower.getValue();
-        int visualPower = (int)(power * 2.85f);
-        double reach = 1.0 + (visualPower / 5.0);
+        int visualPower = Math.min(200, (int) (power * 2.85f));
+        double reach = Math.min(24.0, 1.0 + (visualPower / 5.0));
         Vec3 start = Vec3.atCenterOf(worldPosition).add(nozzle.getStepX() * 0.5, nozzle.getStepY() * 0.5, nozzle.getStepZ() * 0.5);
         Vec3 end = start.add(nozzle.getStepX() * reach, nozzle.getStepY() * reach, nozzle.getStepZ() * reach);
         AABB damageArea = new AABB(start, end).inflate(0.5);
 
-        List<LivingEntity> affectedEntities = level.getEntitiesOfClass(LivingEntity.class, damageArea);
-        affectedEntities.forEach(entity -> {
-            if (entity.isAlive()) {
-                double pushStrength = (visualPower / 150.0);
+        if (level.getGameTime() % 10 == 0) {
+            List<LivingEntity> affectedEntities = level.getEntitiesOfClass(LivingEntity.class, damageArea);
+            double pushStrength = Math.min(1.5, visualPower / 150.0);
+            float damage = Math.min(20.0f, visualPower / 10.0f);
+            for (LivingEntity entity : affectedEntities) {
+                if (!entity.isAlive() || entity.isSpectator()) continue;
                 entity.push(nozzle.getStepX() * pushStrength, nozzle.getStepY() * pushStrength, nozzle.getStepZ() * pushStrength);
-                if (!level.isClientSide) {
-                    entity.hurtMarked = true;
+                entity.hurtMarked = true;
+                if (!entity.fireImmune()) {
+                    entity.hurt(level.damageSources().lava(), damage);
+                    entity.setRemainingFireTicks(entity.getRemainingFireTicks() + 40);
                 }
             }
-        });
 
-        if (!level.isClientSide && level.getGameTime() % 10 == 0) {
             for (int dist = 1; dist <= 3; dist++) {
                 BlockPos targetPos = worldPosition.relative(nozzle, dist);
+                if (!level.isLoaded(targetPos)) break;
                 BlockState targetState = level.getBlockState(targetPos);
                 if (targetState.isAir()) continue;
+                if (targetState.is(dev.devce.rocketnautics.registry.RocketBlocks.ENGINE_PIPES.get())
+                        || targetState.is(dev.devce.rocketnautics.registry.RocketBlocks.ENGINE_NOZZLE.get())) {
+                    continue;
+                }
                 float hardness = targetState.getDestroySpeed(level, targetPos);
                 if (hardness < 0 || hardness > 10.0f) break;
                 if (level.random.nextInt(100) < (visualPower * 2)) {
@@ -247,13 +235,6 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
                 }
                 if (targetState.isCollisionShapeFullBlock(level, targetPos)) break;
             }
-
-            affectedEntities.forEach(entity -> {
-                if (entity.isAlive()) {
-                    entity.hurt(level.damageSources().lava(), (float) (visualPower / 10.0));
-                    entity.setRemainingFireTicks(entity.getRemainingFireTicks() + 40);
-                }
-            });
         }
     }
 
@@ -276,22 +257,9 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
     @Override
     public void remove() {
         super.remove();
-        if (level != null && level.isClientSide) {
-            ThrusterClientHelper.stopSound(this);
-        }
     }
 
-    private void updateSound() {
-        if (level.isClientSide) {
-            if (!isActive()) {
-                ThrusterClientHelper.stopSound(this);
-            } else if (soundInstance == null) {
-                ThrusterClientHelper.startSound(this, this);
-            }
-        }
-    }
-
-    private boolean currentlyBurning = false;
+    private volatile boolean currentlyBurning = false;
     private boolean ignited = false;
     private boolean isSpent = false;
     private int fuelTicks = 0;
@@ -300,38 +268,9 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
     private boolean fuelCacheValid = false;
     private boolean computerActive = false;
 
+    /** Side-effect-free active query safe for tooltips, peripherals, and physics. */
     public boolean isActive() {
-        if (level != null && level.isClientSide) return currentlyBurning;
-
-        if (isSpent) return false;
-
-        if (ignited && fuelTicks > 0) return true;
-
-        if (!ignited) {
-            boolean redstonePowered = getBlockState().getValue(BoosterThrusterBlock.POWERED);
-            if ((redstonePowered || computerActive) && hasSolidFuelBehind()) {
-                ignited = true;
-                consumeSolidFuelBlock();
-                notifyUpdate();
-                return true;
-            }
-            return false;
-        }
-
-        if (ignited && fuelTicks <= 0) {
-            BlockPos nextFuel = findFuelPos();
-            if (nextFuel != null) {
-                consumeSolidFuelBlock();
-                notifyUpdate();
-                return true;
-            } else {
-                isSpent = true;
-                notifyUpdate();
-                return false;
-            }
-        }
-
-        return false;
+        return currentlyBurning;
     }
 
     private boolean hasSolidFuelBehind() {
@@ -381,6 +320,7 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
             for (int i = -1; i <= 1; i++) {
                 for (int j = -1; j <= 1; j++) {
                     BlockPos fuelPos = layerCenter.relative(axis1, i).relative(axis2, j);
+                    if (!level.isLoaded(fuelPos)) continue;
                     BlockState state = level.getBlockState(fuelPos);
 
                     if (isBlockCombustible(state)) {
@@ -404,13 +344,21 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
         return state.is(Blocks.COAL_BLOCK);
     }
 
-    private void consumeSolidFuelBlock() {
+    private boolean consumeSolidFuelBlock() {
+        if (level == null || level.isClientSide) return false;
         BlockPos fuelPos = findFuelPos();
-        if (fuelPos != null) {
+        if (fuelPos == null || !level.isLoaded(fuelPos) || !isBlockCombustible(level.getBlockState(fuelPos))) {
+            invalidateFuelCache();
+            fuelPos = scanFuelPos();
+        }
+        if (fuelPos != null && level.isLoaded(fuelPos) && isBlockCombustible(level.getBlockState(fuelPos))) {
             level.setBlock(fuelPos, Blocks.AIR.defaultBlockState(), 3);
             fuelTicks = 200;
             invalidateFuelCache();
+            return true;
         }
+        invalidateFuelCache();
+        return false;
     }
 
     private void invalidateFuelCache() {
@@ -422,7 +370,6 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
     @Override
     protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
-        tag.putInt("Fuel", fuelTicks);
         tag.putBoolean("Burning", currentlyBurning);
         tag.putBoolean("Ignited", ignited);
         tag.putBoolean("Spent", isSpent);
@@ -433,12 +380,11 @@ public class BoosterThrusterBlockEntity extends AbstractThrusterBlockEntity {
     @Override
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
-        fuelTicks = tag.getInt("Fuel");
         currentlyBurning = tag.getBoolean("Burning");
         ignited = tag.getBoolean("Ignited");
         isSpent = tag.getBoolean("Spent");
         computerActive = tag.getBoolean("ComputerActive");
-        fuelTicks = tag.getInt("FuelTicks");
+        fuelTicks = tag.contains("FuelTicks") ? tag.getInt("FuelTicks") : tag.getInt("Fuel");
         invalidateFuelCache();
     }
 

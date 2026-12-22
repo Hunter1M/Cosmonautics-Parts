@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "T": {
+      "tag": "c:plates/titanium"
+    },
+    "C": {
+      "tag": "c:plates/copper"
+    }
+  },
+  "pattern": [
+    "TCT",
+    "C C",
+    "TCT"
+  ],
+  "result": {
+    "count": 2,
+    "id": "rocketnautics:docking_port"
+  }
+}

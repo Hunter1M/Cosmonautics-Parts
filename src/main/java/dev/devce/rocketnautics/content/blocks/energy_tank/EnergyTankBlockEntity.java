@@ -35,7 +35,11 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
 
     private int syncCooldown = 0;
     private int lastSyncedEnergy = 0;
+    private int lastSyncedClusterEnergy = 0;
+    private int lastClusterSize = 1;
     private int clusterScanCooldown = 0;
+    private List<EnergyTankBlockEntity> cachedCluster = null;
+    private long cachedClusterTick = Long.MIN_VALUE;
 
     public EnergyTankBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -48,6 +52,42 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
     }
 
     @Override
+    public void initialize() {
+        super.initialize();
+        invalidateAdjacentClusters();
+    }
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
+        invalidateAdjacentClusters();
+        cachedCluster = null;
+        cachedClusterTick = Long.MIN_VALUE;
+    }
+
+    private void invalidateAdjacentClusters() {
+        if (level == null || level.isClientSide) return;
+        for (Direction dir : Direction.values()) {
+            BlockPos neighbor = worldPosition.relative(dir);
+            if (!level.isLoaded(neighbor)) continue;
+            BlockEntity be = level.getBlockEntity(neighbor);
+            if (be instanceof EnergyTankBlockEntity tank) {
+                List<EnergyTankBlockEntity> prev = tank.cachedCluster;
+                if (prev != null) {
+                    for (EnergyTankBlockEntity m : prev) {
+                        m.cachedCluster = null;
+                        m.cachedClusterTick = Long.MIN_VALUE;
+                        m.clusterScanCooldown = 20;
+                    }
+                }
+                tank.cachedCluster = null;
+                tank.cachedClusterTick = Long.MIN_VALUE;
+                tank.clusterScanCooldown = 20;
+            }
+        }
+    }
+
+    @Override
     public void tick() {
         super.tick();
 
@@ -56,23 +96,44 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
         clusterScanCooldown++;
         if (clusterScanCooldown >= 20) {
             clusterScanCooldown = 0;
-            updateClusterStats();
+            // Only the first member whose cache expired performs the BFS and populates
+            // every member in the cluster, keeping cluster maintenance O(N) instead of O(N^2).
+            if (cachedCluster == null || level.getGameTime() - cachedClusterTick >= 20L) {
+                updateClusterStats();
+            }
         }
 
         syncCooldown++;
-        boolean energyChanged = Math.abs(energyStorage.getEnergyStored() - lastSyncedEnergy) >= 100;
-        if (syncCooldown >= 10 || energyChanged) {
+        int currentEnergy = energyStorage.getEnergyStored();
+        boolean energyChanged = Math.abs(currentEnergy - lastSyncedEnergy) >= 100
+                || Math.abs(clusterTotalEnergy - lastSyncedClusterEnergy) >= 100;
+        boolean sizeChanged = clusterSize != lastClusterSize;
+        if (sizeChanged || (energyChanged && syncCooldown >= 10)) {
             syncCooldown = 0;
-            lastSyncedEnergy = energyStorage.getEnergyStored();
-            updateClusterStats();
+            lastSyncedEnergy = currentEnergy;
+            lastSyncedClusterEnergy = clusterTotalEnergy;
+            lastClusterSize = clusterSize;
             sendData();
         }
     }
 
     public List<EnergyTankBlockEntity> getConnectedCluster() {
-        List<EnergyTankBlockEntity> cluster = new ArrayList<>();
-        if (level == null) return cluster;
+        if (level == null) return List.of();
+        long gameTime = level.getGameTime();
+        if (cachedCluster != null && gameTime - cachedClusterTick < 20L) {
+            boolean allValid = true;
+            for (EnergyTankBlockEntity member : cachedCluster) {
+                if (member.isRemoved() || member.level != level) {
+                    allValid = false;
+                    break;
+                }
+            }
+            if (allValid) {
+                return cachedCluster;
+            }
+        }
 
+        List<EnergyTankBlockEntity> cluster = new ArrayList<>();
         Set<BlockPos> visited = new HashSet<>();
         Queue<BlockPos> queue = new ArrayDeque<>();
 
@@ -81,13 +142,14 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
 
         while (!queue.isEmpty() && cluster.size() < MAX_CLUSTER_SIZE) {
             BlockPos current = queue.poll();
+            if (!level.isLoaded(current)) continue;
             BlockEntity be = level.getBlockEntity(current);
             if (be instanceof EnergyTankBlockEntity tankBE && !tankBE.isRemoved()) {
                 cluster.add(tankBE);
 
                 for (Direction dir : Direction.values()) {
                     BlockPos neighbor = current.relative(dir);
-                    if (!visited.contains(neighbor)) {
+                    if (!visited.contains(neighbor) && level.isLoaded(neighbor)) {
                         visited.add(neighbor);
                         BlockEntity neighborBE = level.getBlockEntity(neighbor);
                         if (neighborBE instanceof EnergyTankBlockEntity) {
@@ -97,7 +159,24 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
                 }
             }
         }
-        return cluster;
+        int totalEnergy = 0;
+        for (EnergyTankBlockEntity tank : cluster) {
+            totalEnergy += tank.energyStorage.getEnergyStored();
+        }
+        int size = cluster.size();
+        int totalCap = size * CAPACITY_PER_BLOCK;
+        int maxTransfer = size * TRANSFER_PER_BLOCK;
+        List<EnergyTankBlockEntity> sharedCluster = Collections.unmodifiableList(cluster);
+        for (EnergyTankBlockEntity tank : cluster) {
+            tank.cachedCluster = sharedCluster;
+            tank.cachedClusterTick = gameTime;
+            tank.clusterScanCooldown = 0;
+            tank.clusterSize = size;
+            tank.clusterTotalEnergy = totalEnergy;
+            tank.clusterTotalCapacity = totalCap;
+            tank.clusterMaxTransfer = maxTransfer;
+        }
+        return sharedCluster;
     }
 
     public void updateClusterStats() {
@@ -107,10 +186,15 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
         for (EnergyTankBlockEntity tank : cluster) {
             totalEnergy += tank.energyStorage.getEnergyStored();
         }
-        this.clusterSize = cluster.size();
-        this.clusterTotalEnergy = totalEnergy;
-        this.clusterTotalCapacity = clusterSize * CAPACITY_PER_BLOCK;
-        this.clusterMaxTransfer = clusterSize * TRANSFER_PER_BLOCK;
+        int size = cluster.size();
+        int totalCap = size * CAPACITY_PER_BLOCK;
+        int maxTransfer = size * TRANSFER_PER_BLOCK;
+        for (EnergyTankBlockEntity tank : cluster) {
+            tank.clusterSize = size;
+            tank.clusterTotalEnergy = totalEnergy;
+            tank.clusterTotalCapacity = totalCap;
+            tank.clusterMaxTransfer = maxTransfer;
+        }
     }
 
     public IEnergyStorage getEnergyStorage(@Nullable Direction side) {
@@ -199,6 +283,10 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
                 }
             }
 
+            if (!simulate && totalReceived > 0) {
+                host.updateClusterStats();
+            }
+
             return totalReceived;
         }
 
@@ -219,6 +307,10 @@ public class EnergyTankBlockEntity extends SmartBlockEntity implements IHaveGogg
                 if (!simulate && extracted > 0) {
                     tank.setChanged();
                 }
+            }
+
+            if (!simulate && totalExtracted > 0) {
+                host.updateClusterStats();
             }
 
             return totalExtracted;

@@ -26,7 +26,9 @@ public class VectorThrusterRenderer extends SafeBlockEntityRenderer<VectorThrust
     @Override
     protected void renderSafe(VectorThrusterBlockEntity be, float partialTicks, PoseStack ms, MultiBufferSource buffer, int light, int overlay) {
         BlockState blockState = be.getBlockState();
-        Direction facing = blockState.getValue(RocketThrusterBlock.FACING);
+        Direction facing = blockState.hasProperty(RocketThrusterBlock.FACING)
+                ? blockState.getValue(RocketThrusterBlock.FACING)
+                : Direction.DOWN;
 
         ms.pushPose();
         ms.translate(0.5, 0.5, 0.5);

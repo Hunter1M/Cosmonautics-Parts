@@ -108,7 +108,9 @@ public abstract class FluidTankBlockEntityMixin extends BlockEntity implements I
                 return;
             }
         }
-        this.rocketnautics$pressure = pressure;
+        float max = getMaxPressure();
+        this.rocketnautics$pressure = Float.isFinite(pressure) ? Math.clamp(pressure, 0.0f, max) : 1.0f;
+        setChanged();
     }
 
     @Override
@@ -144,7 +146,10 @@ public abstract class FluidTankBlockEntityMixin extends BlockEntity implements I
                 return;
             }
         }
-        this.rocketnautics$venting = venting;
+        if (this.rocketnautics$venting != venting) {
+            this.rocketnautics$venting = venting;
+            setChanged();
+        }
     }
 
     @Override
@@ -159,7 +164,12 @@ public abstract class FluidTankBlockEntityMixin extends BlockEntity implements I
                 return;
             }
         }
-        this.rocketnautics$pressure = Math.max(1.0f, this.rocketnautics$pressure - amount);
+        if (!Float.isFinite(amount) || amount <= 0.0f) return;
+        float next = Math.max(0.0f, this.rocketnautics$pressure - amount);
+        if (next != this.rocketnautics$pressure) {
+            this.rocketnautics$pressure = next;
+            setChanged();
+        }
     }
 
     @Override
@@ -174,7 +184,12 @@ public abstract class FluidTankBlockEntityMixin extends BlockEntity implements I
                 return;
             }
         }
-        this.rocketnautics$pressure = Math.min(10.0f, this.rocketnautics$pressure + amount);
+        if (!Float.isFinite(amount) || amount <= 0.0f) return;
+        float next = Math.min(getMaxPressure(), this.rocketnautics$pressure + amount);
+        if (next != this.rocketnautics$pressure) {
+            this.rocketnautics$pressure = next;
+            setChanged();
+        }
     }
 
     @Inject(method = "write", at = @At("HEAD"))
@@ -247,19 +262,24 @@ public abstract class FluidTankBlockEntityMixin extends BlockEntity implements I
         float targetPressureDelta = Math.max(1.0f, maxPressure - 1.0f);
 
         // Fueling dynamics: pressure rises proportionally to the amount of fuel filled
+        float prevPressure = rocketnautics$pressure;
+        int prevFluid = rocketnautics$lastFluidAmount;
         if (rocketnautics$lastFluidAmount == -1) {
             rocketnautics$lastFluidAmount = currentFluidAmount;
             if (capacity > 0 && currentFluidAmount > 0 && rocketnautics$pressure <= 1.0f) {
                 float fillRatio = (float) currentFluidAmount / capacity;
-                rocketnautics$pressure = 1.0f + fillRatio * targetPressureDelta;
+                rocketnautics$pressure = Math.min(maxPressure, 1.0f + fillRatio * targetPressureDelta);
             }
         } else {
             if (currentFluidAmount > rocketnautics$lastFluidAmount && capacity > 0) {
                 int added = currentFluidAmount - rocketnautics$lastFluidAmount;
                 float addedRatio = (float) added / capacity;
-                rocketnautics$pressure = Math.min(maxPressure * 1.5f, rocketnautics$pressure + addedRatio * targetPressureDelta);
+                rocketnautics$pressure = Math.min(maxPressure, rocketnautics$pressure + addedRatio * targetPressureDelta);
             }
             rocketnautics$lastFluidAmount = currentFluidAmount;
+        }
+        if (rocketnautics$pressure != prevPressure || rocketnautics$lastFluidAmount != prevFluid) {
+            setChanged();
         }
 
         double altitude = worldPosition.getY();
@@ -320,7 +340,7 @@ public abstract class FluidTankBlockEntityMixin extends BlockEntity implements I
 
     @Override
     public void triggerCatastrophicExplosion() {
-        if (rocketnautics$isCreative()) {
+        if (level == null || rocketnautics$isCreative()) {
             return;
         }
 
@@ -340,13 +360,16 @@ public abstract class FluidTankBlockEntityMixin extends BlockEntity implements I
         for (BlockPos p : BlockPos.betweenClosed(
                 worldPosition.offset(-searchRadius, -searchRadius, -searchRadius),
                 worldPosition.offset(searchRadius, searchRadius, searchRadius))) {
+            if (!level.isLoaded(p)) continue;
             BlockState s = level.getBlockState(p);
             if (s.getBlock() instanceof FluidTankBlock) {
                 BlockEntity be = level.getBlockEntity(p);
                 if (be instanceof CreativeFluidTankBlockEntity) {
                     continue;
                 }
-                tanksToDestroy.add(p.immutable());
+                if (be instanceof FluidTankBlockEntity ftbe && ftbe.getControllerBE() == (Object) this) {
+                    tanksToDestroy.add(p.immutable());
+                }
             }
         }
         for (BlockPos p : tanksToDestroy) {

@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "render_type": "minecraft:cutout",
+  "model": "rocketnautics:models/block/obj/nuclearrocket.obj",
+  "flip_v": false,
+  "automatic_culling": false,
+  "textures": {
+    "particle": "rocketnautics:block/nuclearrocket"
+  }
+}

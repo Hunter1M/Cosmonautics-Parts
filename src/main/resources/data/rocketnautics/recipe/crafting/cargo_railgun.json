@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:plates/titanium_alloy"
+    },
+    "C": {
+      "item": "rocketnautics:copper_wire"
+    },
+    "E": {
+      "item": "create:electron_tube"
+    },
+    "H": {
+      "item": "minecraft:hopper"
+    },
+    "R": {
+      "item": "minecraft:redstone_block"
+    }
+  },
+  "pattern": [
+    "ACA",
+    "CHC",
+    "ERE"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rocketnautics:cargo_railgun"
+  }
+}
